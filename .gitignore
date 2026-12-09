@@ -1,0 +1,22 @@
+# 환경 변수 및 민감 정보
+.env
+.env.*
+
+# .NET / C# 빌드 산출물
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+
+# macOS / Swift 빌드 산출물
+.DS_Store
+**/.build/
+**/*.xcodeproj/xcuserdata/
+
+# 대용량 바이너리 및 공간데이터
+*.shp
+*.gpkg
+*.tif
+*.dwg
+*.dxf

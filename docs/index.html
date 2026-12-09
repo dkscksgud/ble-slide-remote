@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>BLE 발표 리모컨 — Phase 0 PoC</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #111;
+      color: #f2f2f2;
+      line-height: 1.5;
+    }
+    h1 {
+      margin: 0 0 12px;
+      font-size: 1.15rem;
+    }
+    .notice {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 14px;
+      font-size: 0.9rem;
+    }
+    .notice p { margin: 4px 0; }
+    .panel {
+      background: #1c1c1c;
+      border: 1px solid #333;
+      border-radius: 8px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    button {
+      flex: 1 1 140px;
+      padding: 14px 12px;
+      font-size: 1rem;
+      font-weight: 600;
+      border: 1px solid #444;
+      border-radius: 8px;
+      background: #2b2b2b;
+      color: #fff;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    #btnConnect { background: #2563eb; border-color: #3b82f6; }
+    #btnNext {
+      background: #16a34a;
+      border-color: #22c55e;
+      font-size: 1.15rem;
+      padding: 20px 12px;
+    }
+    button.active {
+      background: #b45309;
+      border-color: #f59e0b;
+    }
+    .status-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.85rem;
+    }
+    .status-list li {
+      padding: 3px 0;
+      border-bottom: 1px solid #2a2a2a;
+    }
+    .status-list li:last-child { border-bottom: none; }
+    .label { color: #9ca3af; }
+    #log {
+      height: 220px;
+      overflow-y: auto;
+      background: #0a0a0a;
+      border: 1px solid #2a2a2a;
+      border-radius: 6px;
+      padding: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.78rem;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    #noSleepVideo {
+      width: 1px;
+      height: 1px;
+      opacity: 0.01;
+      position: fixed;
+      bottom: 0;
+      right: 0;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <h1>BLE 발표 리모컨 (v1.2 — Phase 0 PoC)</h1>
+
+  <!-- 필수 안내 문구 -->
+  <div class="notice">
+    <p><strong>iOS:</strong> Bluefy에서 열기 → 새로고침 금지 → 설정에서 페어링하지 않기</p>
+    <p><strong>공통:</strong> PC 수신기를 먼저 실행 → [PC 연결하기] → 목록에서 내 PC 선택</p>
+  </div>
+
+  <!-- BLE 연결 및 단일 테스트 제어 -->
+  <div class="panel">
+    <div class="row">
+      <button id="btnConnect" type="button">PC 연결하기</button>
+    </div>
+    <div class="row">
+      <button id="btnNext" type="button" disabled>다음 슬라이드</button>
+    </div>
+    <ul class="status-list">
+      <li><span class="label">연결 상태:</span> <strong id="stConn">미연결</strong></li>
+      <li><span class="label">CTRL_FAST writeValueWithoutResponse:</span> <strong id="stFastCap">미확인</strong></li>
+      <li><span class="label">최근 RTT:</span> <strong id="stRtt">-</strong></li>
+    </ul>
+  </div>
+
+  <!-- 화면 꺼짐 방지 테스트 -->
+  <div class="panel">
+    <div class="row">
+      <button id="btnWakeLock" type="button">Wake Lock: OFF</button>
+      <button id="btnNoSleep" type="button">NoSleep 비디오 폴백: OFF</button>
+    </div>
+  </div>
+
+  <!-- RTT 및 BLE 모니터 로그 -->
+  <div class="panel">
+    <div style="margin-bottom:6px;font-size:0.85rem;color:#9ca3af;">전송 RTT 및 이벤트 로그</div>
+    <div id="log"></div>
+  </div>
+
+  <!-- 무음 비디오 루프 폴백용 숨김 요소 -->
+  <video id="noSleepVideo" playsinline muted loop></video>
+
+  <script>
+    (() => {
+      "use strict";
+
+      // PROTOCOL.md (v1.2) 단일 진실 공급원 기반 128-bit 소문자 UUID 및 명령 상수
+      const SERVICE_UUID = "7a4b0001-8c3e-4d1a-9f2b-1e5c6d7e8f00";
+      const CTRL_FAST_UUID = "7a4b0002-8c3e-4d1a-9f2b-1e5c6d7e8f00";
+      const CTRL_RELIABLE_UUID = "7a4b0003-8c3e-4d1a-9f2b-1e5c6d7e8f00";
+
+      const OPCODE_ABSTRACT_CMD = 0x03;
+      const CMD_NEXT_SLIDE = 0x01;
+
+      // DOM 참조
+      const btnConnect = document.getElementById("btnConnect");
+      const btnNext = document.getElementById("btnNext");
+      const btnWakeLock = document.getElementById("btnWakeLock");
+      const btnNoSleep = document.getElementById("btnNoSleep");
+      const stConn = document.getElementById("stConn");
+      const stFastCap = document.getElementById("stFastCap");
+      const stRtt = document.getElementById("stRtt");
+      const logEl = document.getElementById("log");
+      const noSleepVideo = document.getElementById("noSleepVideo");
+
+      // BLE 상태
+      let device = null;
+      let server = null;
+      let ctrlFastChar = null;
+      let ctrlReliableChar = null;
+      let seq = 0;
+
+      // 단일 In-Flight 직렬화 쓰기 큐 (동시 write 예외 방지)
+      const writeQueue = [];
+      let isWriting = false;
+
+      // Wake Lock / NoSleep 상태
+      let wakeLockSentinel = null;
+      let wakeLockWanted = false;
+      let noSleepActive = false;
+      let noSleepTimer = null;
+      let noSleepStream = null;
+
+      function appendLog(msg) {
+        const now = new Date();
+        const ts = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
+        logEl.textContent += `[${ts}] ${msg}\n`;
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      function toHex(bytes) {
+        return Array.from(bytes, (b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
+      }
+
+      function updateConnectionUi(connected, name) {
+        stConn.textContent = connected ? `연결됨 (${name || "이름 없음"})` : "미연결";
+        btnConnect.textContent = connected ? "연결 해제" : "PC 연결하기";
+        btnNext.disabled = !connected;
+        if (!connected) {
+          stFastCap.textContent = "미확인";
+        }
+      }
+
+      // 클라이언트 단일 In-Flight 직렬화 큐
+      function enqueueWrite(characteristic, payload, mode, label) {
+        return new Promise((resolve, reject) => {
+          writeQueue.push({ characteristic, payload, mode, label, resolve, reject });
+          flushWriteQueue();
+        });
+      }
+
+      async function flushWriteQueue() {
+        if (isWriting || writeQueue.length === 0) {
+          return;
+        }
+        isWriting = true;
+        const job = writeQueue.shift();
+        const t0 = performance.now();
+
+        try {
+          if (job.mode === "withoutResponse" && typeof job.characteristic.writeValueWithoutResponse === "function") {
+            await job.characteristic.writeValueWithoutResponse(job.payload);
+          } else if (typeof job.characteristic.writeValueWithResponse === "function") {
+            await job.characteristic.writeValueWithResponse(job.payload);
+          } else {
+            await job.characteristic.writeValue(job.payload);
+          }
+
+          const rttMs = (performance.now() - t0).toFixed(1);
+          stRtt.textContent = `${rttMs} ms`;
+          appendLog(`[TX OK] ${job.label} | ${toHex(job.payload)} | RTT=${rttMs}ms (대기큐=${writeQueue.length})`);
+          job.resolve(Number(rttMs));
+        } catch (err) {
+          const rttMs = (performance.now() - t0).toFixed(1);
+          appendLog(`[TX ERR] ${job.label} | ${err.message} (${rttMs}ms)`);
+          job.reject(err);
+        } finally {
+          isWriting = false;
+          if (writeQueue.length > 0) {
+            flushWriteQueue();
+          }
+        }
+      }
+
+      async function connectBle() {
+        if (!navigator.bluetooth) {
+          appendLog("[오류] 현재 브라우저는 Web Bluetooth API를 지원하지 않습니다.");
+          return;
+        }
+
+        try {
+          appendLog(`스캔 시작 (Service UUID: ${SERVICE_UUID})`);
+          device = await navigator.bluetooth.requestDevice({
+            filters: [{ services: [SERVICE_UUID] }]
+          });
+
+          device.addEventListener("gattserverdisconnected", onDisconnected);
+
+          appendLog(`장치 선택됨: ${device.name || "(이름 없음)"} — GATT 연결 중...`);
+          server = await device.gatt.connect();
+
+          const service = await server.getPrimaryService(SERVICE_UUID);
+          ctrlReliableChar = await service.getCharacteristic(CTRL_RELIABLE_UUID);
+
+          // CTRL_FAST 특성 조회 및 writeValueWithoutResponse 지원 여부 검출
+          try {
+            ctrlFastChar = await service.getCharacteristic(CTRL_FAST_UUID);
+            const hasMethod = typeof ctrlFastChar.writeValueWithoutResponse === "function";
+            const hasProp = Boolean(ctrlFastChar.properties && ctrlFastChar.properties.writeWithoutResponse);
+            const supported = hasMethod && hasProp;
+            stFastCap.textContent = supported
+              ? "지원 (method=true, prop=true)"
+              : `미지원 → WithResponse 폴백 (method=${hasMethod}, prop=${hasProp})`;
+            appendLog(`[검출] CTRL_FAST writeValueWithoutResponse=${supported} (method=${hasMethod}, prop=${hasProp})`);
+          } catch (fastErr) {
+            ctrlFastChar = null;
+            stFastCap.textContent = "특성 조회 실패";
+            appendLog(`[경고] CTRL_FAST 특성 조회 실패: ${fastErr.message}`);
+          }
+
+          updateConnectionUi(true, device.name);
+          appendLog("GATT 연결 및 특성 준비 완료.");
+        } catch (err) {
+          appendLog(`[연결 실패] ${err.message}`);
+          updateConnectionUi(false);
+        }
+      }
+
+      function disconnectBle() {
+        if (device && device.gatt && device.gatt.connected) {
+          device.gatt.disconnect();
+        }
+        onDisconnected();
+      }
+
+      function onDisconnected() {
+        writeQueue.length = 0;
+        isWriting = false;
+        ctrlFastChar = null;
+        ctrlReliableChar = null;
+        server = null;
+        updateConnectionUi(false);
+        appendLog("BLE 연결이 해제되었습니다.");
+      }
+
+      // [PC 연결하기] 버튼
+      btnConnect.addEventListener("click", () => {
+        if (device && device.gatt && device.gatt.connected) {
+          disconnectBle();
+        } else {
+          connectBle();
+        }
+      });
+
+      // [다음 슬라이드] 단일 테스트 버튼 -> CTRL_RELIABLE [0x03, Seq, 0x01]
+      btnNext.addEventListener("click", () => {
+        if (!ctrlReliableChar) {
+          appendLog("[경고] CTRL_RELIABLE 특성이 연결되지 않았습니다.");
+          return;
+        }
+        const currentSeq = seq;
+        seq = (seq + 1) & 0xff;
+        const packet = new Uint8Array([OPCODE_ABSTRACT_CMD, currentSeq, CMD_NEXT_SLIDE]);
+        enqueueWrite(ctrlReliableChar, packet, "withResponse", `NEXT_SLIDE(Seq=${currentSeq})`).catch(() => {});
+      });
+
+      // Screen Wake Lock 토글
+      async function enableWakeLock() {
+        if (!("wakeLock" in navigator) || !navigator.wakeLock) {
+          appendLog("[Wake Lock] 이 브라우저는 Screen Wake Lock API를 지원하지 않습니다. NoSleep 비디오 폴백을 사용하세요.");
+          return false;
+        }
+        try {
+          wakeLockSentinel = await navigator.wakeLock.request("screen");
+          wakeLockSentinel.addEventListener("release", () => {
+            appendLog("[Wake Lock] 시스템에 의해 해제됨");
+            if (!wakeLockWanted) {
+              btnWakeLock.textContent = "Wake Lock: OFF";
+              btnWakeLock.classList.remove("active");
+            }
+          });
+          btnWakeLock.textContent = "Wake Lock: ON";
+          btnWakeLock.classList.add("active");
+          appendLog("[Wake Lock] 활성화됨");
+          return true;
+        } catch (err) {
+          appendLog(`[Wake Lock 오류] ${err.message}`);
+          return false;
+        }
+      }
+
+      async function disableWakeLock() {
+        wakeLockWanted = false;
+        if (wakeLockSentinel) {
+          try {
+            await wakeLockSentinel.release();
+          } catch (_) {}
+          wakeLockSentinel = null;
+        }
+        btnWakeLock.textContent = "Wake Lock: OFF";
+        btnWakeLock.classList.remove("active");
+        appendLog("[Wake Lock] 비활성화됨");
+      }
+
+      btnWakeLock.addEventListener("click", async () => {
+        if (wakeLockWanted) {
+          await disableWakeLock();
+        } else {
+          wakeLockWanted = true;
+          const ok = await enableWakeLock();
+          if (!ok) {
+            wakeLockWanted = false;
+          }
+        }
+      });
+
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState === "visible" && wakeLockWanted) {
+          appendLog("[Wake Lock] 포그라운드 복귀 — 재획득 시도");
+          await enableWakeLock();
+        }
+      });
+
+      // 무음 비디오 루프(NoSleep) 폴백 토글 (외부 파일 없이 1x1 Canvas MediaStream 사용)
+      async function startNoSleepFallback() {
+        try {
+          const canvas = document.createElement("canvas");
+          canvas.width = 2;
+          canvas.height = 2;
+          const ctx = canvas.getContext("2d");
+          let toggle = false;
+
+          const drawFrame = () => {
+            if (!ctx) return;
+            toggle = !toggle;
+            ctx.fillStyle = toggle ? "#000000" : "#010101";
+            ctx.fillRect(0, 0, 2, 2);
+          };
+          drawFrame();
+
+          if (typeof canvas.captureStream !== "function") {
+            throw new Error("canvas.captureStream 미지원 환경");
+          }
+
+          noSleepStream = canvas.captureStream(1);
+          noSleepVideo.srcObject = noSleepStream;
+          noSleepVideo.muted = true;
+          noSleepVideo.playsInline = true;
+          noSleepVideo.loop = true;
+
+          await noSleepVideo.play();
+          noSleepTimer = window.setInterval(drawFrame, 1000);
+          noSleepActive = true;
+          btnNoSleep.textContent = "NoSleep 비디오 폴백: ON";
+          btnNoSleep.classList.add("active");
+          appendLog("[NoSleep] 무음 비디오 루프 폴백 시작됨");
+        } catch (err) {
+          appendLog(`[NoSleep 오류] ${err.message}`);
+          stopNoSleepFallback();
+        }
+      }
+
+      function stopNoSleepFallback() {
+        if (noSleepTimer !== null) {
+          clearInterval(noSleepTimer);
+          noSleepTimer = null;
+        }
+        try {
+          noSleepVideo.pause();
+          noSleepVideo.srcObject = null;
+        } catch (_) {}
+        if (noSleepStream) {
+          noSleepStream.getTracks().forEach((t) => t.stop());
+          noSleepStream = null;
+        }
+        noSleepActive = false;
+        btnNoSleep.textContent = "NoSleep 비디오 폴백: OFF";
+        btnNoSleep.classList.remove("active");
+        appendLog("[NoSleep] 무음 비디오 루프 폴백 중지됨");
+      }
+
+      btnNoSleep.addEventListener("click", () => {
+        if (noSleepActive) {
+          stopNoSleepFallback();
+        } else {
+          startNoSleepFallback();
+        }
+      });
+
+      appendLog("Phase 0 테스트 클라이언트 초기화 완료.");
+    })();
+  </script>
+</body>
+</html>
