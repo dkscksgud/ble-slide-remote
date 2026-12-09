@@ -1,95 +1,519 @@
 <!DOCTYPE html>
-<html lang="ko">
+<html lang="ko" data-theme="oled">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
-  <title>BLE 발표 리모컨 — Phase 0 PoC</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="./manifest.json" />
+  <title>BLE 발표 리모컨 (v1.2)</title>
   <style>
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      padding: 16px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-      background: #111;
-      color: #f2f2f2;
-      line-height: 1.5;
+    *, *::before, *::after {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
     }
-    h1 {
-      margin: 0 0 12px;
-      font-size: 1.15rem;
+
+    :root, [data-theme="oled"] {
+      --bg: #000000;
+      --surface: #121214;
+      --surface-2: #1c1c21;
+      --border: #2c2c34;
+      --text: #f4f4f6;
+      --muted: #9ca3af;
+      --primary: #15803d;
+      --primary-border: #22c55e;
+      --primary-text: #ffffff;
+      --secondary: #18181c;
+      --secondary-border: #3a3a44;
+      --accent: #3b82f6;
+      --danger: #dc2626;
+      --warn: #eab308;
+      --notice-bg: #0f172a;
+      --notice-border: #1e3a8a;
     }
-    .notice {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 8px;
-      padding: 10px 12px;
-      margin-bottom: 14px;
-      font-size: 0.9rem;
+
+    [data-theme="light"] {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-2: #e2e8f0;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --primary: #16a34a;
+      --primary-border: #15803d;
+      --primary-text: #ffffff;
+      --secondary: #ffffff;
+      --secondary-border: #94a3b8;
+      --accent: #2563eb;
+      --danger: #dc2626;
+      --warn: #ca8a04;
+      --notice-bg: #dbeafe;
+      --notice-border: #93c5fd;
     }
-    .notice p { margin: 4px 0; }
-    .panel {
-      background: #1c1c1c;
-      border: 1px solid #333;
-      border-radius: 8px;
-      padding: 12px;
-      margin-bottom: 12px;
+
+    [data-theme="contrast"] {
+      --bg: #000000;
+      --surface: #000000;
+      --surface-2: #1a1a00;
+      --border: #ffffff;
+      --text: #ffffff;
+      --muted: #fde047;
+      --primary: #facc15;
+      --primary-border: #ffffff;
+      --primary-text: #000000;
+      --secondary: #000000;
+      --secondary-border: #ffffff;
+      --accent: #38bdf8;
+      --danger: #ff3b30;
+      --warn: #fde047;
+      --notice-bg: #000000;
+      --notice-border: #fde047;
     }
-    .row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-      margin-bottom: 10px;
-    }
-    button {
-      flex: 1 1 140px;
-      padding: 14px 12px;
-      font-size: 1rem;
-      font-weight: 600;
-      border: 1px solid #444;
-      border-radius: 8px;
-      background: #2b2b2b;
-      color: #fff;
-      cursor: pointer;
-    }
-    button:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-    #btnConnect { background: #2563eb; border-color: #3b82f6; }
-    #btnNext {
-      background: #16a34a;
-      border-color: #22c55e;
-      font-size: 1.15rem;
-      padding: 20px 12px;
-    }
-    button.active {
-      background: #b45309;
-      border-color: #f59e0b;
-    }
-    .status-list {
+
+    html, body {
       margin: 0;
       padding: 0;
-      list-style: none;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    /* 전체 세로 3분할 쉘: 상단 12% / 중단 18% / 하단 70% */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      padding: env(safe-area-inset-top, 6px) 10px env(safe-area-inset-bottom, 8px);
+      gap: 8px;
+    }
+
+    /* 상단부 (12%) */
+    .zone-top {
+      flex: 0 0 12%;
+      min-height: 74px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .ios-notice {
+      background: var(--notice-bg);
+      border: 1px solid var(--notice-border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-size: 0.7rem;
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: var(--text);
+    }
+
+    .top-bar {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .top-chip {
+      height: 100%;
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 700;
+      padding: 0 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    #btnConnChip {
+      flex: 1.15;
+      justify-content: flex-start;
+      overflow: hidden;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: #6b7280;
+    }
+    .dot.connected { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .dot.pending { background: #eab308; }
+    .dot.error { background: #ef4444; }
+
+    .conn-text {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    /* 무음 발표 타이머 */
+    #btnTimer {
+      flex: 1.1;
+      font-variant-numeric: tabular-nums;
+      font-size: 0.92rem;
+      flex-direction: column;
+      gap: 1px;
+      line-height: 1.1;
+    }
+    #btnTimer .timer-sub {
+      font-size: 0.64rem;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    #btnTimer.timer-warn {
+      border-color: var(--warn);
+      color: var(--warn);
+      background: rgba(234, 179, 8, 0.14);
+    }
+    #btnTimer.timer-over {
+      border-color: var(--danger);
+      color: #ffffff;
+      background: var(--danger);
+      animation: pulseOver 0.9s infinite alternate;
+    }
+    #btnTimer.timer-over .timer-sub { color: #ffe4e6; }
+
+    @keyframes pulseOver {
+      from { opacity: 1; }
+      to { opacity: 0.68; }
+    }
+
+    .icon-btn {
+      flex: 0 0 42px;
+      padding: 0;
       font-size: 0.85rem;
     }
-    .status-list li {
-      padding: 3px 0;
-      border-bottom: 1px solid #2a2a2a;
+
+    /* 중단부 (18%) */
+    .zone-mid {
+      flex: 0 0 18%;
+      min-height: 106px;
+      display: grid;
+      grid-template-rows: 1fr 1fr;
+      gap: 6px;
     }
-    .status-list li:last-child { border-bottom: none; }
-    .label { color: #9ca3af; }
-    #log {
-      height: 220px;
+
+    .mid-row-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6px;
+    }
+
+    .mid-row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .ctrl-btn {
+      position: relative;
+      overflow: hidden;
+      border-radius: 12px;
+      border: 1.5px solid var(--secondary-border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 0.88rem;
+      font-weight: 700;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+
+    .ctrl-btn:active {
+      transform: scale(0.985);
+      background: var(--surface-2);
+    }
+
+    .ctrl-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .ctrl-btn .sub-hint {
+      font-size: 0.65rem;
+      font-weight: 500;
+      color: var(--muted);
+    }
+
+    /* 0.5초 롱프레스 진행 게이지 */
+    .hold-fill {
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      height: 100%;
+      width: 0%;
+      background: rgba(59, 130, 246, 0.32);
+      pointer-events: none;
+      transition: none;
+    }
+
+    /* 하단부 (70%): 좌측 이전 35% / 우측 다음 65% */
+    .zone-bottom {
+      flex: 1 1 70%;
+      display: flex;
+      gap: 8px;
+      min-height: 0;
+    }
+
+    #btnPrev {
+      flex: 0 0 calc(35% - 4px);
+      border-radius: 18px;
+      border: 2px solid var(--secondary-border);
+      background: var(--secondary);
+      color: var(--text);
+      font-size: 1.2rem;
+      font-weight: 800;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      cursor: pointer;
+    }
+
+    #btnNext {
+      flex: 0 0 calc(65% - 4px);
+      border-radius: 18px;
+      border: 2.5px solid var(--primary-border);
+      background: var(--primary);
+      color: var(--primary-text);
+      font-size: 1.7rem;
+      font-weight: 900;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    #btnPrev:active, #btnNext:active {
+      transform: scale(0.99);
+      filter: brightness(1.1);
+    }
+
+    #btnPrev:disabled, #btnNext:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+      transform: none;
+      filter: none;
+    }
+
+    .slide-arrow {
+      font-size: 2.4rem;
+      line-height: 1;
+    }
+
+    .slide-caption {
+      font-size: 0.78rem;
+      font-weight: 600;
+      opacity: 0.85;
+    }
+
+    /* iOS 시각 점멸 테두리 피드백 */
+    #edgeFlash {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 90;
+      opacity: 0;
+      transition: opacity 140ms ease-out;
+      box-shadow: inset 0 0 0 5px var(--accent);
+    }
+    #edgeFlash.active { opacity: 1; }
+    #edgeFlash.warn { box-shadow: inset 0 0 0 7px var(--danger); opacity: 1; }
+
+    /* 토스트 알림 */
+    #toast {
+      position: fixed;
+      left: 50%;
+      bottom: 22px;
+      transform: translateX(-50%);
+      background: rgba(15, 23, 42, 0.95);
+      color: #fff;
+      border: 1px solid #475569;
+      border-radius: 999px;
+      padding: 8px 16px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      z-index: 95;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 180ms ease;
+      white-space: nowrap;
+    }
+    #toast.show { opacity: 1; }
+
+    /* 모달 공통 (PIN 인증 & 설정) */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.78);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 80;
+    }
+    .modal-backdrop.open { display: flex; }
+
+    .modal-card {
+      width: 100%;
+      max-width: 390px;
+      max-height: 88dvh;
       overflow-y: auto;
-      background: #0a0a0a;
-      border: 1px solid #2a2a2a;
-      border-radius: 6px;
+      background: var(--surface);
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      color: var(--text);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .modal-header h2 {
+      margin: 0;
+      font-size: 1.05rem;
+    }
+
+    /* 4자리 PIN 키패드 */
+    .pin-boxes {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+      margin: 12px 0;
+    }
+    .pin-box {
+      height: 52px;
+      border-radius: 10px;
+      border: 2px solid var(--border);
+      background: var(--bg);
+      font-size: 1.5rem;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .pin-box.filled { border-color: var(--accent); }
+
+    .pin-msg {
+      min-height: 20px;
+      font-size: 0.82rem;
+      text-align: center;
+      margin-bottom: 10px;
+      color: var(--muted);
+    }
+    .pin-msg.err { color: var(--danger); font-weight: 700; }
+
+    .numpad {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .num-btn {
+      height: 50px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 1.2rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .num-btn:active { filter: brightness(1.2); }
+
+    /* 설정 모달 항목 */
+    .setting-group {
+      border-top: 1px solid var(--border);
+      padding-top: 12px;
+      margin-top: 12px;
+    }
+    .setting-group h3 {
+      margin: 0 0 8px;
+      font-size: 0.88rem;
+      color: var(--muted);
+    }
+    .setting-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 0.84rem;
+    }
+    .setting-row select,
+    .setting-row input[type="number"] {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 6px 8px;
+      font-size: 0.84rem;
+    }
+    .small-btn {
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      font-size: 0.82rem;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .small-btn.active {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+    .small-btn.danger {
+      background: var(--danger);
+      color: #fff;
+      border-color: var(--danger);
+    }
+
+    #log {
+      height: 130px;
+      overflow-y: auto;
+      background: #050505;
+      color: #d1d5db;
+      border: 1px solid var(--border);
+      border-radius: 8px;
       padding: 8px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 0.78rem;
+      font-size: 0.72rem;
       white-space: pre-wrap;
       word-break: break-all;
     }
+
     #noSleepVideo {
       width: 1px;
       height: 1px;
@@ -102,41 +526,182 @@
   </style>
 </head>
 <body>
-  <h1>BLE 발표 리모컨 (v1.2 — Phase 0 PoC)</h1>
+  <div id="edgeFlash"></div>
+  <div id="toast"></div>
 
-  <!-- 필수 안내 문구 -->
-  <div class="notice">
-    <p><strong>iOS:</strong> Bluefy에서 열기 → 새로고침 금지 → 설정에서 페어링하지 않기</p>
-    <p><strong>공통:</strong> PC 수신기를 먼저 실행 → [PC 연결하기] → 목록에서 내 PC 선택</p>
+  <main class="app-shell">
+    <!-- 1. 상단부 (12%): iOS 안내 + 연결 상태 + 무음 발표 타이머 + 테마 + 설정 -->
+    <header class="zone-top">
+      <div class="ios-notice" title="iOS: Bluefy에서 열기 → 새로고침 금지 → 설정에서 페어링하지 않기">
+        <strong>iOS:</strong> Bluefy에서 열기 → 새로고침 금지 → 설정에서 페어링하지 않기
+      </div>
+      <div class="top-bar">
+        <button id="btnConnChip" class="top-chip" type="button">
+          <span id="connDot" class="dot"></span>
+          <span id="connText" class="conn-text">PC 연결하기</span>
+        </button>
+
+        <button id="btnTimer" class="top-chip" type="button" title="탭: 타이머 시작/일시정지">
+          <span id="timerDisplay">15:00</span>
+          <span id="timerSub" class="timer-sub">타이머 대기</span>
+        </button>
+
+        <button id="btnTheme" class="top-chip icon-btn" type="button" title="테마 전환">◐</button>
+        <button id="btnSettings" class="top-chip icon-btn" type="button" title="설정 및 리매핑">⚙</button>
+      </div>
+    </header>
+
+    <!-- 2. 중단부 (18%): 슬라이드쇼 시작/종료(0.5초 롱프레스), 블랙아웃, 시스템 볼륨 -/+ -->
+    <section class="zone-mid">
+      <div class="mid-row-3">
+        <button id="btnStartShow" class="ctrl-btn" type="button" data-slot="startShow" data-hold="500" disabled>
+          <div class="hold-fill"></div>
+          <span>▶ 쇼 시작</span>
+          <span class="sub-hint" data-slot-label="startShow">0.5초 길게</span>
+        </button>
+
+        <button id="btnEndShow" class="ctrl-btn" type="button" data-slot="endShow" data-hold="500" disabled>
+          <div class="hold-fill"></div>
+          <span>■ 쇼 종료</span>
+          <span class="sub-hint" data-slot-label="endShow">0.5초 길게</span>
+        </button>
+
+        <button id="btnBlackout" class="ctrl-btn" type="button" data-slot="blackout" disabled>
+          <span>⬛ 블랙아웃</span>
+          <span class="sub-hint" data-slot-label="blackout">화면 검정(.)</span>
+        </button>
+      </div>
+
+      <div class="mid-row-2">
+        <button id="btnVolDown" class="ctrl-btn" type="button" data-slot="volDown" disabled>
+          <span>🔉 볼륨 −</span>
+        </button>
+        <button id="btnVolUp" class="ctrl-btn" type="button" data-slot="volUp" disabled>
+          <span>🔊 볼륨 +</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- 3. 하단부 (70%): 좌측 이전(35%) + 우측 다음(65% 대형 터치 영역) -->
+    <section class="zone-bottom">
+      <button id="btnPrev" type="button" data-slot="prevSlide" disabled>
+        <span class="slide-arrow">◀</span>
+        <span>이전</span>
+        <span class="slide-caption" data-slot-label="prevSlide">이전 슬라이드</span>
+      </button>
+
+      <button id="btnNext" type="button" data-slot="nextSlide" disabled>
+        <span class="slide-arrow">▶</span>
+        <span>다음 슬라이드</span>
+        <span class="slide-caption" data-slot-label="nextSlide">우측 대형 영역</span>
+      </button>
+    </section>
+  </main>
+
+  <!-- 4자리 PIN 인증 모달 -->
+  <div id="pinModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>4자리 보안 PIN 입력</h2>
+        <button id="btnCancelPin" class="small-btn" type="button">연결 취소</button>
+      </div>
+      <div style="font-size:0.8rem;color:var(--muted);text-align:center;">
+        PC 시스템 트레이에 표시된 4자리 PIN을 입력하세요.
+      </div>
+      <div class="pin-boxes">
+        <div class="pin-box" id="pinBox0"></div>
+        <div class="pin-box" id="pinBox1"></div>
+        <div class="pin-box" id="pinBox2"></div>
+        <div class="pin-box" id="pinBox3"></div>
+      </div>
+      <div id="pinMsg" class="pin-msg">4자리 입력 시 자동 전송됩니다.</div>
+      <div class="numpad" id="pinNumpad">
+        <button type="button" class="num-btn" data-digit="1">1</button>
+        <button type="button" class="num-btn" data-digit="2">2</button>
+        <button type="button" class="num-btn" data-digit="3">3</button>
+        <button type="button" class="num-btn" data-digit="4">4</button>
+        <button type="button" class="num-btn" data-digit="5">5</button>
+        <button type="button" class="num-btn" data-digit="6">6</button>
+        <button type="button" class="num-btn" data-digit="7">7</button>
+        <button type="button" class="num-btn" data-digit="8">8</button>
+        <button type="button" class="num-btn" data-digit="9">9</button>
+        <button type="button" class="num-btn" data-action="clear">초기화</button>
+        <button type="button" class="num-btn" data-digit="0">0</button>
+        <button type="button" class="num-btn" data-action="back">⌫</button>
+      </div>
+    </div>
   </div>
 
-  <!-- BLE 연결 및 단일 테스트 제어 -->
-  <div class="panel">
-    <div class="row">
-      <button id="btnConnect" type="button">PC 연결하기</button>
-    </div>
-    <div class="row">
-      <button id="btnNext" type="button" disabled>다음 슬라이드</button>
-    </div>
-    <ul class="status-list">
-      <li><span class="label">연결 상태:</span> <strong id="stConn">미연결</strong></li>
-      <li><span class="label">CTRL_FAST writeValueWithoutResponse:</span> <strong id="stFastCap">미확인</strong></li>
-      <li><span class="label">최근 RTT:</span> <strong id="stRtt">-</strong></li>
-    </ul>
-  </div>
+  <!-- 설정 & 리매핑 & 진단 모달 -->
+  <div id="settingsModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>발표 리모컨 설정</h2>
+        <button id="btnCloseSettings" class="small-btn" type="button">닫기</button>
+      </div>
 
-  <!-- 화면 꺼짐 방지 테스트 -->
-  <div class="panel">
-    <div class="row">
-      <button id="btnWakeLock" type="button">Wake Lock: OFF</button>
-      <button id="btnNoSleep" type="button">NoSleep 비디오 폴백: OFF</button>
-    </div>
-  </div>
+      <div style="font-size:0.78rem;color:var(--muted);margin-bottom:8px;">
+        PC 수신기를 먼저 실행 → [PC 연결하기] → 목록에서 내 PC 선택
+      </div>
 
-  <!-- RTT 및 BLE 모니터 로그 -->
-  <div class="panel">
-    <div style="margin-bottom:6px;font-size:0.85rem;color:#9ca3af;">전송 RTT 및 이벤트 로그</div>
-    <div id="log"></div>
+      <div class="setting-row">
+        <span>BLE 연결 제어</span>
+        <div style="display:flex;gap:6px;">
+          <button id="btnModalReconnect" class="small-btn" type="button">재연결</button>
+          <button id="btnModalDisconnect" class="small-btn danger" type="button">연결 해제</button>
+        </div>
+      </div>
+
+      <!-- 무음 발표 타이머 설정 -->
+      <div class="setting-group">
+        <h3>무음 발표 타이머 (종료 1분 전 노랑 / 초과 시 빨강·점멸)</h3>
+        <div class="setting-row">
+          <label for="inputTargetMin">목표 시간 (분)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="inputTargetMin" type="number" min="1" max="180" value="15" style="width:70px;" />
+            <button id="btnTimerReset" class="small-btn" type="button">타이머 리셋</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 테마 & 화면 꺼짐 방지 -->
+      <div class="setting-group">
+        <h3>테마 및 화면 유지</h3>
+        <div class="setting-row">
+          <label for="selectTheme">화면 테마</label>
+          <select id="selectTheme">
+            <option value="oled">OLED 블랙 (기본)</option>
+            <option value="light">라이트</option>
+            <option value="contrast">고대비</option>
+          </select>
+        </div>
+        <div class="setting-row">
+          <span>화면 잠금 방지</span>
+          <div style="display:flex;gap:6px;">
+            <button id="btnWakeLock" class="small-btn" type="button">Wake Lock: OFF</button>
+            <button id="btnNoSleep" class="small-btn" type="button">NoSleep: OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 버튼별 추상 명령 즉석 리매핑 -->
+      <div class="setting-group">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+          <h3 style="margin:0;">버튼별 추상 명령 리매핑</h3>
+          <button id="btnResetKeymap" class="small-btn" type="button">기본값 복원</button>
+        </div>
+        <div id="remapContainer"></div>
+      </div>
+
+      <!-- BLE 상태 및 RTT 로그 -->
+      <div class="setting-group">
+        <h3>BLE 진단 및 RTT 모니터</h3>
+        <div style="font-size:0.76rem;color:var(--muted);margin-bottom:6px;">
+          CTRL_FAST WithoutResponse: <strong id="stFastCap">미확인</strong> | 최근 RTT: <strong id="stRtt">-</strong>
+        </div>
+        <div id="log"></div>
+      </div>
+    </div>
   </div>
 
   <!-- 무음 비디오 루프 폴백용 숨김 요소 -->
@@ -146,35 +711,143 @@
     (() => {
       "use strict";
 
-      // PROTOCOL.md (v1.2) 단일 진실 공급원 기반 128-bit 소문자 UUID 및 명령 상수
+      // Android Chrome 전용 Service Worker 등록 (iOS Bluefy WKWebView에서는 안전하게 무시)
+      const isIOSOrBluefy =
+        /iPad|iPhone|iPod|Bluefy/i.test(navigator.userAgent) ||
+        (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+      if ("serviceWorker" in navigator && !isIOSOrBluefy && /^https?:$/i.test(location.protocol)) {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch(() => {});
+        });
+      }
+
+      // PROTOCOL.md (v1.2) 단일 진실 공급원 기반 128-bit 소문자 UUID 및 패킷 상수
       const SERVICE_UUID = "7a4b0001-8c3e-4d1a-9f2b-1e5c6d7e8f00";
       const CTRL_FAST_UUID = "7a4b0002-8c3e-4d1a-9f2b-1e5c6d7e8f00";
       const CTRL_RELIABLE_UUID = "7a4b0003-8c3e-4d1a-9f2b-1e5c6d7e8f00";
+      const AUTH_STATUS_UUID = "7a4b0004-8c3e-4d1a-9f2b-1e5c6d7e8f00";
 
+      const OPCODE_PING = 0x01;
       const OPCODE_ABSTRACT_CMD = 0x03;
-      const CMD_NEXT_SLIDE = 0x01;
+      const OPCODE_AUTH_PIN = 0x10;
+      const OPCODE_AUTH_RESUME = 0x11;
 
-      // DOM 참조
-      const btnConnect = document.getElementById("btnConnect");
-      const btnNext = document.getElementById("btnNext");
+      const AUTH_OK = 0x00;
+      const AUTH_INVALID_PIN = 0x01;
+      const AUTH_LOCKED = 0x02;
+      const AUTH_TOKEN_EXPIRED = 0x03;
+      const AUTH_FORCE_RESET = 0xff;
+
+      // 추상 명령 카탈로그 (PROTOCOL.md 섹션 3)
+      const CMD_CATALOG = [
+        { id: 0x01, name: "다음 슬라이드 (→)" },
+        { id: 0x02, name: "이전 슬라이드 (←)" },
+        { id: 0x03, name: "화면 검정 (마침표 .)" },
+        { id: 0x04, name: "흰 화면 (쉼표 ,)" },
+        { id: 0x05, name: "슬라이드쇼 시작 (앱 자동)" },
+        { id: 0x07, name: "현재부터 시작 (Shift+F5)" },
+        { id: 0x06, name: "슬라이드쇼 종료 (Esc)" },
+        { id: 0x08, name: "시스템 볼륨 +" },
+        { id: 0x09, name: "시스템 볼륨 −" }
+      ];
+
+      const DEFAULT_KEYMAP = {
+        nextSlide: 0x01,
+        prevSlide: 0x02,
+        startShow: 0x05,
+        endShow: 0x06,
+        blackout: 0x03,
+        volUp: 0x08,
+        volDown: 0x09
+      };
+
+      const SLOT_TITLES = {
+        nextSlide: "우측 대형 [다음]",
+        prevSlide: "좌측 [이전]",
+        startShow: "중단 [쇼 시작] (0.5s)",
+        endShow: "중단 [쇼 종료] (0.5s)",
+        blackout: "중단 [블랙아웃]",
+        volDown: "중단 [볼륨 −]",
+        volUp: "중단 [볼륨 +]"
+      };
+
+      const STORAGE_KEYS = {
+        theme: "ble_remote_theme_v1_2",
+        keymap: "ble_remote_keymap_v1_2",
+        timerMin: "ble_remote_timer_min_v1_2"
+      };
+
+      // DOM 요소
+      const edgeFlash = document.getElementById("edgeFlash");
+      const toastEl = document.getElementById("toast");
+      const btnConnChip = document.getElementById("btnConnChip");
+      const connDot = document.getElementById("connDot");
+      const connText = document.getElementById("connText");
+      const btnTimer = document.getElementById("btnTimer");
+      const timerDisplay = document.getElementById("timerDisplay");
+      const timerSub = document.getElementById("timerSub");
+      const btnTheme = document.getElementById("btnTheme");
+      const btnSettings = document.getElementById("btnSettings");
+
+      const actionButtons = Array.from(document.querySelectorAll("[data-slot]"));
+      const pinModal = document.getElementById("pinModal");
+      const pinBoxes = [0, 1, 2, 3].map((i) => document.getElementById(`pinBox${i}`));
+      const pinMsg = document.getElementById("pinMsg");
+      const pinNumpad = document.getElementById("pinNumpad");
+      const btnCancelPin = document.getElementById("btnCancelPin");
+
+      const settingsModal = document.getElementById("settingsModal");
+      const btnCloseSettings = document.getElementById("btnCloseSettings");
+      const btnModalReconnect = document.getElementById("btnModalReconnect");
+      const btnModalDisconnect = document.getElementById("btnModalDisconnect");
+      const inputTargetMin = document.getElementById("inputTargetMin");
+      const btnTimerReset = document.getElementById("btnTimerReset");
+      const selectTheme = document.getElementById("selectTheme");
       const btnWakeLock = document.getElementById("btnWakeLock");
       const btnNoSleep = document.getElementById("btnNoSleep");
-      const stConn = document.getElementById("stConn");
+      const remapContainer = document.getElementById("remapContainer");
+      const btnResetKeymap = document.getElementById("btnResetKeymap");
       const stFastCap = document.getElementById("stFastCap");
       const stRtt = document.getElementById("stRtt");
       const logEl = document.getElementById("log");
       const noSleepVideo = document.getElementById("noSleepVideo");
 
-      // BLE 상태
+      // BLE 및 인증 세션 상태 (보안 원칙: Session Token은 메모리에만 보관)
       let device = null;
       let server = null;
       let ctrlFastChar = null;
       let ctrlReliableChar = null;
-      let seq = 0;
+      let authStatusChar = null;
+      let fastSupportsWithoutResponse = false;
 
-      // 단일 In-Flight 직렬화 쓰기 큐 (동시 write 예외 방지)
+      let isAuthenticated = false;
+      let sessionToken = null; // Uint8Array(4), 런타임 메모리 전용
+      let disconnectedAtMs = 0;
+      let userInitiatedDisconnect = false;
+      let isReconnecting = false;
+      let reconnectTimer = null;
+
+      let seq = 0;
+      let pingSeq = 0;
+      let pingIntervalId = null;
+
+      // 단일 In-Flight 직렬화 쓰기 큐 (!isWriting)
       const writeQueue = [];
       let isWriting = false;
+
+      // PIN 입력 상태
+      let currentPinInput = "";
+      let pinSubmitting = false;
+      let pinLockCountdownId = null;
+
+      // 무음 발표 타이머 상태
+      let targetMinutes = loadTargetMinutes();
+      let timerRunning = false;
+      let timerAccumulatedMs = 0;
+      let timerStartedAtMs = 0;
+      let timerTickId = null;
+      let overtimeAlertedMinute = -1;
 
       // Wake Lock / NoSleep 상태
       let wakeLockSentinel = null;
@@ -183,30 +856,173 @@
       let noSleepTimer = null;
       let noSleepStream = null;
 
+      // 테마 및 리매핑 상태
+      const THEMES = ["oled", "light", "contrast"];
+      let currentTheme = localStorage.getItem(STORAGE_KEYS.theme) || "oled";
+      let keymap = loadKeymap();
+
       function appendLog(msg) {
         const now = new Date();
         const ts = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
         logEl.textContent += `[${ts}] ${msg}\n`;
+        if (logEl.textContent.length > 9000) {
+          logEl.textContent = logEl.textContent.slice(-6000);
+        }
         logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      let toastTimeout = null;
+      function showToast(text, durationMs = 1700) {
+        toastEl.textContent = text;
+        toastEl.classList.add("show");
+        if (toastTimeout) clearTimeout(toastTimeout);
+        toastTimeout = setTimeout(() => toastEl.classList.remove("show"), durationMs);
+      }
+
+      // 햅틱 진동(Android) + 화면 테두리 점멸(iOS 공통)
+      let flashTimeout = null;
+      function triggerFeedback(kind = "tap") {
+        if (navigator.vibrate) {
+          try {
+            if (kind === "warn") navigator.vibrate([50, 45, 70]);
+            else if (kind === "hold") navigator.vibrate(45);
+            else navigator.vibrate(22);
+          } catch (_) {}
+        }
+
+        edgeFlash.classList.remove("active", "warn");
+        void edgeFlash.offsetWidth;
+        edgeFlash.classList.add(kind === "warn" ? "warn" : "active");
+        if (flashTimeout) clearTimeout(flashTimeout);
+        flashTimeout = setTimeout(() => {
+          edgeFlash.classList.remove("active", "warn");
+        }, kind === "warn" ? 340 : 150);
       }
 
       function toHex(bytes) {
         return Array.from(bytes, (b) => b.toString(16).padStart(2, "0").toUpperCase()).join(" ");
       }
 
-      function updateConnectionUi(connected, name) {
-        stConn.textContent = connected ? `연결됨 (${name || "이름 없음"})` : "미연결";
-        btnConnect.textContent = connected ? "연결 해제" : "PC 연결하기";
-        btnNext.disabled = !connected;
-        if (!connected) {
-          stFastCap.textContent = "미확인";
+      function nextSeq() {
+        const current = seq;
+        seq = (seq + 1) & 0xff;
+        return current;
+      }
+
+      function nextPingSeq() {
+        const current = pingSeq;
+        pingSeq = (pingSeq + 1) & 0xff;
+        return current;
+      }
+
+      // 테마 적용
+      function applyTheme(theme) {
+        if (!THEMES.includes(theme)) theme = "oled";
+        currentTheme = theme;
+        document.documentElement.setAttribute("data-theme", theme);
+        selectTheme.value = theme;
+        try {
+          localStorage.setItem(STORAGE_KEYS.theme, theme);
+        } catch (_) {}
+      }
+
+      // 리매핑 로드 및 저장
+      function loadKeymap() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEYS.keymap);
+          if (!raw) return { ...DEFAULT_KEYMAP };
+          const parsed = JSON.parse(raw);
+          const merged = { ...DEFAULT_KEYMAP };
+          for (const slot of Object.keys(DEFAULT_KEYMAP)) {
+            const val = Number(parsed[slot]);
+            if (CMD_CATALOG.some((c) => c.id === val)) {
+              merged[slot] = val;
+            }
+          }
+          return merged;
+        } catch (_) {
+          return { ...DEFAULT_KEYMAP };
         }
       }
 
-      // 클라이언트 단일 In-Flight 직렬화 큐
-      function enqueueWrite(characteristic, payload, mode, label) {
+      function saveKeymap() {
+        try {
+          localStorage.setItem(STORAGE_KEYS.keymap, JSON.stringify(keymap));
+        } catch (_) {}
+        refreshSlotLabels();
+      }
+
+      function getCmdName(cmdId) {
+        const found = CMD_CATALOG.find((c) => c.id === cmdId);
+        return found ? found.name : `0x${cmdId.toString(16)}`;
+      }
+
+      function refreshSlotLabels() {
+        document.querySelectorAll("[data-slot-label]").forEach((el) => {
+          const slot = el.getAttribute("data-slot-label");
+          const cmdId = keymap[slot];
+          const isHold = slot === "startShow" || slot === "endShow";
+          const shortName = getCmdName(cmdId).split(" (")[0];
+          el.textContent = isHold ? `0.5s · ${shortName}` : shortName;
+        });
+      }
+
+      function renderRemapSelectors() {
+        remapContainer.innerHTML = "";
+        for (const slot of Object.keys(SLOT_TITLES)) {
+          const row = document.createElement("div");
+          row.className = "setting-row";
+
+          const label = document.createElement("span");
+          label.textContent = SLOT_TITLES[slot];
+
+          const sel = document.createElement("select");
+          for (const cmd of CMD_CATALOG) {
+            const opt = document.createElement("option");
+            opt.value = String(cmd.id);
+            opt.textContent = cmd.name;
+            if (keymap[slot] === cmd.id) opt.selected = true;
+            sel.appendChild(opt);
+          }
+
+          sel.addEventListener("change", () => {
+            keymap[slot] = Number(sel.value);
+            saveKeymap();
+            showToast("버튼 매핑이 저장되었습니다");
+          });
+
+          row.appendChild(label);
+          row.appendChild(sel);
+          remapContainer.appendChild(row);
+        }
+      }
+
+      // 연결 UI 상태 업데이트
+      function updateConnUi(state, detailText) {
+        connDot.className = "dot";
+        if (state === "authenticated") {
+          connDot.classList.add("connected");
+          connText.textContent = detailText || "연결됨";
+          actionButtons.forEach((b) => (b.disabled = false));
+        } else if (state === "pending" || state === "reconnecting") {
+          connDot.classList.add("pending");
+          connText.textContent = detailText || "인증/재연결 중...";
+          actionButtons.forEach((b) => (b.disabled = true));
+        } else {
+          if (sessionToken && !userInitiatedDisconnect) {
+            connDot.classList.add("error");
+            connText.textContent = detailText || "재연결 탭 (60s 복구)";
+          } else {
+            connText.textContent = detailText || "PC 연결하기";
+          }
+          actionButtons.forEach((b) => (b.disabled = true));
+        }
+      }
+
+      // 단일 In-Flight 직렬화 큐 (!isWriting)
+      function enqueueWrite(characteristic, payload, mode, label, silentLog = false) {
         return new Promise((resolve, reject) => {
-          writeQueue.push({ characteristic, payload, mode, label, resolve, reject });
+          writeQueue.push({ characteristic, payload, mode, label, silentLog, resolve, reject });
           flushWriteQueue();
         });
       }
@@ -230,11 +1046,16 @@
 
           const rttMs = (performance.now() - t0).toFixed(1);
           stRtt.textContent = `${rttMs} ms`;
-          appendLog(`[TX OK] ${job.label} | ${toHex(job.payload)} | RTT=${rttMs}ms (대기큐=${writeQueue.length})`);
+          if (isAuthenticated) {
+            connText.textContent = `연결됨 (${rttMs}ms)`;
+          }
+          if (!job.silentLog) {
+            appendLog(`[TX] ${job.label} | ${toHex(job.payload)} | ${rttMs}ms`);
+          }
           job.resolve(Number(rttMs));
         } catch (err) {
           const rttMs = (performance.now() - t0).toFixed(1);
-          appendLog(`[TX ERR] ${job.label} | ${err.message} (${rttMs}ms)`);
+          appendLog(`[TX 오류] ${job.label} | ${err.message} (${rttMs}ms)`);
           job.reject(err);
         } finally {
           isWriting = false;
@@ -244,98 +1065,592 @@
         }
       }
 
-      async function connectBle() {
+      // BLE 스캔 및 연결
+      async function scanAndConnectBle() {
         if (!navigator.bluetooth) {
-          appendLog("[오류] 현재 브라우저는 Web Bluetooth API를 지원하지 않습니다.");
+          showToast("Web Bluetooth 미지원 브라우저입니다");
+          appendLog("[오류] Web Bluetooth API 미지원");
           return;
         }
 
         try {
-          appendLog(`스캔 시작 (Service UUID: ${SERVICE_UUID})`);
-          device = await navigator.bluetooth.requestDevice({
+          userInitiatedDisconnect = false;
+          updateConnUi("pending", "PC 검색 중...");
+          appendLog(`스캔 시작 (UUID: ${SERVICE_UUID})`);
+
+          const selected = await navigator.bluetooth.requestDevice({
             filters: [{ services: [SERVICE_UUID] }]
           });
 
-          device.addEventListener("gattserverdisconnected", onDisconnected);
+          if (device) {
+            device.removeEventListener("gattserverdisconnected", onGattDisconnected);
+          }
+          device = selected;
+          device.addEventListener("gattserverdisconnected", onGattDisconnected);
 
-          appendLog(`장치 선택됨: ${device.name || "(이름 없음)"} — GATT 연결 중...`);
+          await connectGattAndHandshake();
+        } catch (err) {
+          appendLog(`[스캔/연결 취소] ${err.message}`);
+          updateConnUi("disconnected");
+        }
+      }
+
+      async function connectGattAndHandshake() {
+        if (!device) return false;
+
+        try {
+          updateConnUi("pending", "GATT 연결 중...");
           server = await device.gatt.connect();
 
           const service = await server.getPrimaryService(SERVICE_UUID);
           ctrlReliableChar = await service.getCharacteristic(CTRL_RELIABLE_UUID);
+          authStatusChar = await service.getCharacteristic(AUTH_STATUS_UUID);
 
-          // CTRL_FAST 특성 조회 및 writeValueWithoutResponse 지원 여부 검출
           try {
             ctrlFastChar = await service.getCharacteristic(CTRL_FAST_UUID);
             const hasMethod = typeof ctrlFastChar.writeValueWithoutResponse === "function";
             const hasProp = Boolean(ctrlFastChar.properties && ctrlFastChar.properties.writeWithoutResponse);
-            const supported = hasMethod && hasProp;
-            stFastCap.textContent = supported
-              ? "지원 (method=true, prop=true)"
-              : `미지원 → WithResponse 폴백 (method=${hasMethod}, prop=${hasProp})`;
-            appendLog(`[검출] CTRL_FAST writeValueWithoutResponse=${supported} (method=${hasMethod}, prop=${hasProp})`);
+            fastSupportsWithoutResponse = hasMethod && hasProp;
+            stFastCap.textContent = fastSupportsWithoutResponse ? "지원" : "WithResponse 폴백";
           } catch (fastErr) {
             ctrlFastChar = null;
-            stFastCap.textContent = "특성 조회 실패";
-            appendLog(`[경고] CTRL_FAST 특성 조회 실패: ${fastErr.message}`);
+            fastSupportsWithoutResponse = false;
+            stFastCap.textContent = "미지원";
           }
 
-          updateConnectionUi(true, device.name);
-          appendLog("GATT 연결 및 특성 준비 완료.");
+          authStatusChar.removeEventListener("characteristicvaluechanged", onAuthStatusNotify);
+          await authStatusChar.startNotifications();
+          authStatusChar.addEventListener("characteristicvaluechanged", onAuthStatusNotify);
+
+          // 메모리에 보관된 4바이트 Session Token이 있고 60초 이내라면 0x11 무중단 복구 시도
+          const within60s = disconnectedAtMs === 0 || (Date.now() - disconnectedAtMs) <= 62000;
+          if (sessionToken && sessionToken.length === 4 && within60s) {
+            updateConnUi("pending", "세션 복구 중...");
+            appendLog("[AUTH] 0x11 세션 토큰 무중단 복구 요청");
+            const resumePkt = new Uint8Array([
+              OPCODE_AUTH_RESUME,
+              nextSeq(),
+              sessionToken[0],
+              sessionToken[1],
+              sessionToken[2],
+              sessionToken[3]
+            ]);
+            await enqueueWrite(authStatusChar, resumePkt, "withResponse", "AUTH_RESUME(0x11)");
+          } else {
+            sessionToken = null;
+            openPinModal("PC 트레이의 4자리 PIN을 입력하세요.");
+          }
+
+          return true;
         } catch (err) {
-          appendLog(`[연결 실패] ${err.message}`);
-          updateConnectionUi(false);
+          appendLog(`[GATT 핸드셰이크 실패] ${err.message}`);
+          updateConnUi("disconnected");
+          return false;
         }
       }
 
-      function disconnectBle() {
-        if (device && device.gatt && device.gatt.connected) {
-          device.gatt.disconnect();
-        }
-        onDisconnected();
-      }
+      function onAuthStatusNotify(event) {
+        const dv = event.target.value;
+        if (!dv || dv.byteLength < 6) return;
 
-      function onDisconnected() {
-        writeQueue.length = 0;
-        isWriting = false;
-        ctrlFastChar = null;
-        ctrlReliableChar = null;
-        server = null;
-        updateConnectionUi(false);
-        appendLog("BLE 연결이 해제되었습니다.");
-      }
+        const opcode = dv.getUint8(0);
+        const status = dv.getUint8(1);
+        const tokenBytes = new Uint8Array([
+          dv.getUint8(2),
+          dv.getUint8(3),
+          dv.getUint8(4),
+          dv.getUint8(5)
+        ]);
 
-      // [PC 연결하기] 버튼
-      btnConnect.addEventListener("click", () => {
-        if (device && device.gatt && device.gatt.connected) {
-          disconnectBle();
-        } else {
-          connectBle();
-        }
-      });
+        pinSubmitting = false;
 
-      // [다음 슬라이드] 단일 테스트 버튼 -> CTRL_RELIABLE [0x03, Seq, 0x01]
-      btnNext.addEventListener("click", () => {
-        if (!ctrlReliableChar) {
-          appendLog("[경고] CTRL_RELIABLE 특성이 연결되지 않았습니다.");
+        if (status === AUTH_FORCE_RESET) {
+          appendLog("[AUTH] 수신기에서 세션 강제 초기화됨");
+          sessionToken = null;
+          isAuthenticated = false;
+          userInitiatedDisconnect = true;
+          closePinModal();
+          disconnectBle(true);
+          showToast("PC 수신기에서 연결이 초기화되었습니다");
           return;
         }
-        const currentSeq = seq;
-        seq = (seq + 1) & 0xff;
-        const packet = new Uint8Array([OPCODE_ABSTRACT_CMD, currentSeq, CMD_NEXT_SLIDE]);
-        enqueueWrite(ctrlReliableChar, packet, "withResponse", `NEXT_SLIDE(Seq=${currentSeq})`).catch(() => {});
+
+        if (opcode === OPCODE_AUTH_PIN) {
+          if (status === AUTH_OK) {
+            sessionToken = tokenBytes;
+            onSessionAuthenticated("PIN 인증 완료");
+          } else if (status === AUTH_INVALID_PIN) {
+            currentPinInput = "";
+            renderPinBoxes();
+            setPinMessage("PIN 번호가 일치하지 않습니다.", true);
+            triggerFeedback("warn");
+          } else if (status === AUTH_LOCKED) {
+            currentPinInput = "";
+            renderPinBoxes();
+            startPinLockCountdown(10);
+            triggerFeedback("warn");
+          }
+        } else if (opcode === OPCODE_AUTH_RESUME) {
+          if (status === AUTH_OK) {
+            sessionToken = tokenBytes;
+            onSessionAuthenticated("60초 세션 자동 복구됨");
+          } else if (status === AUTH_TOKEN_EXPIRED) {
+            appendLog("[AUTH] 60초 토큰 만료 -> PIN 재입력 전환");
+            sessionToken = null;
+            openPinModal("60초가 경과하여 PIN 재입력이 필요합니다.");
+          }
+        }
+      }
+
+      function onSessionAuthenticated(toastMsg) {
+        isAuthenticated = true;
+        disconnectedAtMs = 0;
+        closePinModal();
+        updateConnUi("authenticated", "연결됨");
+        startHeartbeatPing();
+        triggerFeedback("tap");
+        showToast(toastMsg);
+        appendLog(`[AUTH 성공] ${toastMsg}`);
+
+        // 발표 중 화면 꺼짐 방지를 위해 Wake Lock 자동 활성화 시도
+        if (!wakeLockWanted && "wakeLock" in navigator) {
+          wakeLockWanted = true;
+          enableWakeLock().catch(() => {});
+        }
+      }
+
+      // 2초 주기 0x01 PING 하트비트 전송
+      function startHeartbeatPing() {
+        stopHeartbeatPing();
+        pingIntervalId = window.setInterval(() => {
+          if (!isAuthenticated || !ctrlFastChar) return;
+          // 사용자 슬라이드 클릭 패킷이 전송 중일 때는 지연 방지를 위해 해당 주기 PING 생략
+          if (isWriting || writeQueue.length > 0) return;
+
+          const pkt = new Uint8Array([OPCODE_PING, nextPingSeq()]);
+          const mode = fastSupportsWithoutResponse ? "withoutResponse" : "withResponse";
+          enqueueWrite(ctrlFastChar, pkt, mode, "PING(0x01)", true).catch(() => {});
+        }, 2000);
+      }
+
+      function stopHeartbeatPing() {
+        if (pingIntervalId !== null) {
+          clearInterval(pingIntervalId);
+          pingIntervalId = null;
+        }
+      }
+
+      function onGattDisconnected() {
+        stopHeartbeatPing();
+        writeQueue.length = 0;
+        isWriting = false;
+        isAuthenticated = false;
+        ctrlFastChar = null;
+        ctrlReliableChar = null;
+        authStatusChar = null;
+        server = null;
+
+        if (!userInitiatedDisconnect) {
+          disconnectedAtMs = Date.now();
+          appendLog("[BLE 단절] 60초 세션 복구 대기 전환");
+          updateConnUi("disconnected");
+          if (document.visibilityState === "visible") {
+            scheduleAutoReconnect(350);
+          }
+        } else {
+          updateConnUi("disconnected", "PC 연결하기");
+          appendLog("[BLE 해제] 사용자 요청으로 연결 종료");
+        }
+      }
+
+      function scheduleAutoReconnect(delayMs) {
+        if (reconnectTimer) clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(() => {
+          attemptAutoReconnect();
+        }, delayMs);
+      }
+
+      async function attemptAutoReconnect() {
+        if (isReconnecting || userInitiatedDisconnect || !device) return;
+        if (device.gatt && device.gatt.connected) return;
+
+        isReconnecting = true;
+        updateConnUi("reconnecting", "자동 재연결 중...");
+        appendLog("[재연결] 기존 기기 자동 재연결 시도...");
+
+        const delays = [0, 1000, 2200];
+        let connected = false;
+
+        for (const waitMs of delays) {
+          if (userInitiatedDisconnect || document.visibilityState !== "visible") break;
+          if (waitMs > 0) {
+            await new Promise((r) => setTimeout(r, waitMs));
+          }
+          connected = await connectGattAndHandshake();
+          if (connected) break;
+        }
+
+        isReconnecting = false;
+        if (!connected) {
+          updateConnUi("disconnected");
+        }
+      }
+
+      function disconnectBle(keepTokenCleared = false) {
+        userInitiatedDisconnect = true;
+        if (reconnectTimer) {
+          clearTimeout(reconnectTimer);
+          reconnectTimer = null;
+        }
+        if (!keepTokenCleared) {
+          sessionToken = null;
+        }
+        stopHeartbeatPing();
+        closePinModal();
+        if (device && device.gatt && device.gatt.connected) {
+          device.gatt.disconnect();
+        } else {
+          onGattDisconnected();
+        }
+      }
+
+      // 추상 명령 전송 (Opcode 0x03, 3B)
+      function sendSlotCommand(slot, feedbackKind = "tap") {
+        if (!isAuthenticated || !ctrlReliableChar) {
+          showToast("먼저 PC와 연결 및 PIN 인증을 완료하세요");
+          return;
+        }
+
+        const cmdId = keymap[slot] || DEFAULT_KEYMAP[slot];
+        const s = nextSeq();
+        const pkt = new Uint8Array([OPCODE_ABSTRACT_CMD, s, cmdId]);
+        triggerFeedback(feedbackKind);
+        enqueueWrite(ctrlReliableChar, pkt, "withResponse", `${slot}(Cmd=0x${cmdId.toString(16)},Seq=${s})`).catch(() => {});
+      }
+
+      // 버튼 이벤트 바인딩 (즉시 탭 vs 0.5초 롱프레스 안전장치)
+      function bindControlButtons() {
+        actionButtons.forEach((btn) => {
+          const slot = btn.getAttribute("data-slot");
+          const holdMs = Number(btn.getAttribute("data-hold") || "0");
+
+          btn.addEventListener("contextmenu", (e) => e.preventDefault());
+
+          if (holdMs <= 0) {
+            btn.addEventListener("click", () => sendSlotCommand(slot, "tap"));
+            return;
+          }
+
+          // 0.5초(500ms) 롱프레스 안전장치
+          const fillEl = btn.querySelector(".hold-fill");
+          let holdTimer = null;
+          let holdFired = false;
+
+          const clearHold = (completed) => {
+            if (holdTimer !== null) {
+              clearTimeout(holdTimer);
+              holdTimer = null;
+            }
+            if (fillEl) {
+              fillEl.style.transition = "none";
+              fillEl.style.width = "0%";
+            }
+            if (!completed && !holdFired && holdStarted) {
+              showToast("실수 방지: 0.5초 동안 길게 누르세요", 1300);
+            }
+            holdStarted = false;
+          };
+
+          let holdStarted = false;
+
+          btn.addEventListener("pointerdown", (e) => {
+            if (btn.disabled) return;
+            e.preventDefault();
+            holdStarted = true;
+            holdFired = false;
+
+            if (fillEl) {
+              fillEl.style.transition = "none";
+              fillEl.style.width = "0%";
+              void fillEl.offsetWidth;
+              fillEl.style.transition = `width ${holdMs}ms linear`;
+              fillEl.style.width = "100%";
+            }
+
+            holdTimer = window.setTimeout(() => {
+              holdTimer = null;
+              holdFired = true;
+              holdStarted = false;
+              if (fillEl) {
+                fillEl.style.transition = "none";
+                fillEl.style.width = "0%";
+              }
+              sendSlotCommand(slot, "hold");
+            }, holdMs);
+          });
+
+          btn.addEventListener("pointerup", () => clearHold(holdFired));
+          btn.addEventListener("pointercancel", () => clearHold(true));
+          btn.addEventListener("pointerleave", () => clearHold(true));
+        });
+      }
+
+      // 4자리 PIN 모달 제어
+      function openPinModal(message) {
+        currentPinInput = "";
+        pinSubmitting = false;
+        renderPinBoxes();
+        setPinMessage(message || "4자리 입력 시 자동 전송됩니다.", false);
+        pinModal.classList.add("open");
+      }
+
+      function closePinModal() {
+        if (pinLockCountdownId) {
+          clearInterval(pinLockCountdownId);
+          pinLockCountdownId = null;
+        }
+        pinModal.classList.remove("open");
+      }
+
+      function setPinMessage(msg, isError) {
+        pinMsg.textContent = msg;
+        pinMsg.classList.toggle("err", Boolean(isError));
+      }
+
+      function renderPinBoxes() {
+        for (let i = 0; i < 4; i++) {
+          const ch = currentPinInput[i] || "";
+          pinBoxes[i].textContent = ch ? "●" : "";
+          pinBoxes[i].classList.toggle("filled", Boolean(ch));
+        }
+      }
+
+      function startPinLockCountdown(seconds) {
+        if (pinLockCountdownId) clearInterval(pinLockCountdownId);
+        let remain = seconds;
+        pinSubmitting = true;
+        setPinMessage(`5회 연속 오입력 — ${remain}초 후 재시도 가능`, true);
+
+        pinLockCountdownId = window.setInterval(() => {
+          remain--;
+          if (remain <= 0) {
+            clearInterval(pinLockCountdownId);
+            pinLockCountdownId = null;
+            pinSubmitting = false;
+            setPinMessage("잠금 해제됨 — 4자리 PIN을 입력하세요.", false);
+          } else {
+            setPinMessage(`5회 연속 오입력 — ${remain}초 후 재시도 가능`, true);
+          }
+        }, 1000);
+      }
+
+      function handlePinDigit(digit) {
+        if (pinSubmitting || currentPinInput.length >= 4) return;
+        currentPinInput += digit;
+        renderPinBoxes();
+
+        if (currentPinInput.length === 4) {
+          submitPinAuth();
+        }
+      }
+
+      async function submitPinAuth() {
+        if (!authStatusChar || currentPinInput.length !== 4) return;
+        pinSubmitting = true;
+        setPinMessage("PIN 검증 중...", false);
+
+        const pkt = new Uint8Array(6);
+        pkt[0] = OPCODE_AUTH_PIN;
+        pkt[1] = nextSeq();
+        for (let i = 0; i < 4; i++) {
+          pkt[2 + i] = currentPinInput.charCodeAt(i);
+        }
+
+        try {
+          await enqueueWrite(authStatusChar, pkt, "withResponse", "AUTH_PIN(0x10)");
+        } catch (err) {
+          pinSubmitting = false;
+          setPinMessage(`전송 실패: ${err.message}`, true);
+        }
+      }
+
+      pinNumpad.addEventListener("click", (e) => {
+        const target = e.target.closest("button");
+        if (!target) return;
+        const digit = target.getAttribute("data-digit");
+        const action = target.getAttribute("data-action");
+
+        if (digit !== null) {
+          handlePinDigit(digit);
+        } else if (action === "back" && !pinSubmitting) {
+          currentPinInput = currentPinInput.slice(0, -1);
+          renderPinBoxes();
+        } else if (action === "clear" && !pinSubmitting) {
+          currentPinInput = "";
+          renderPinBoxes();
+        }
       });
 
-      // Screen Wake Lock 토글
+      window.addEventListener("keydown", (e) => {
+        if (!pinModal.classList.contains("open")) return;
+        if (/^[0-9]$/.test(e.key)) {
+          handlePinDigit(e.key);
+        } else if (e.key === "Backspace" && !pinSubmitting) {
+          currentPinInput = currentPinInput.slice(0, -1);
+          renderPinBoxes();
+        }
+      });
+
+      btnCancelPin.addEventListener("click", () => {
+        disconnectBle();
+      });
+
+      // 무음 발표 타이머 로직 (종료 1분 전 노랑 / 초과 시 빨강 + 진동·테두리 점멸)
+      function loadTargetMinutes() {
+        const saved = Number(localStorage.getItem(STORAGE_KEYS.timerMin));
+        return saved >= 1 && saved <= 180 ? saved : 15;
+      }
+
+      function getElapsedMs() {
+        return timerRunning
+          ? timerAccumulatedMs + (Date.now() - timerStartedAtMs)
+          : timerAccumulatedMs;
+      }
+
+      function formatClock(totalSeconds) {
+        const abs = Math.abs(totalSeconds);
+        const m = Math.floor(abs / 60);
+        const s = abs % 60;
+        const prefix = totalSeconds < 0 ? "+" : "";
+        return `${prefix}${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+      }
+
+      function renderTimer() {
+        const targetSec = targetMinutes * 60;
+        const elapsedSec = Math.floor(getElapsedMs() / 1000);
+        const remainSec = targetSec - elapsedSec;
+
+        timerDisplay.textContent = formatClock(remainSec);
+        btnTimer.classList.remove("timer-warn", "timer-over");
+
+        if (remainSec <= 0) {
+          btnTimer.classList.add("timer-over");
+          timerSub.textContent = timerRunning ? "시간 초과!" : "초과 (일시정지)";
+          const overMinuteBucket = Math.floor(Math.abs(remainSec) / 60);
+          if (timerRunning && overMinuteBucket !== overtimeAlertedMinute) {
+            overtimeAlertedMinute = overMinuteBucket;
+            triggerFeedback("warn");
+          }
+        } else if (remainSec <= 60) {
+          btnTimer.classList.add("timer-warn");
+          timerSub.textContent = timerRunning ? "종료 1분 전" : "일시정지";
+        } else {
+          timerSub.textContent = timerRunning ? `진행 중 (${targetMinutes}분)` : "타이머 대기";
+        }
+      }
+
+      function toggleTimer() {
+        if (timerRunning) {
+          timerAccumulatedMs += Date.now() - timerStartedAtMs;
+          timerRunning = false;
+          if (timerTickId) {
+            clearInterval(timerTickId);
+            timerTickId = null;
+          }
+        } else {
+          timerStartedAtMs = Date.now();
+          timerRunning = true;
+          timerTickId = window.setInterval(renderTimer, 250);
+        }
+        renderTimer();
+      }
+
+      function resetTimer() {
+        timerRunning = false;
+        timerAccumulatedMs = 0;
+        overtimeAlertedMinute = -1;
+        if (timerTickId) {
+          clearInterval(timerTickId);
+          timerTickId = null;
+        }
+        renderTimer();
+      }
+
+      btnTimer.addEventListener("click", toggleTimer);
+      btnTimerReset.addEventListener("click", () => {
+        resetTimer();
+        showToast("발표 타이머가 초기화되었습니다");
+      });
+
+      inputTargetMin.value = String(targetMinutes);
+      inputTargetMin.addEventListener("change", () => {
+        const val = Math.min(180, Math.max(1, Math.round(Number(inputTargetMin.value) || 15)));
+        targetMinutes = val;
+        inputTargetMin.value = String(val);
+        try {
+          localStorage.setItem(STORAGE_KEYS.timerMin, String(val));
+        } catch (_) {}
+        overtimeAlertedMinute = -1;
+        renderTimer();
+      });
+
+      // 상단 바 컨트롤
+      btnConnChip.addEventListener("click", () => {
+        if (isAuthenticated) {
+          settingsModal.classList.add("open");
+        } else if (device && !userInitiatedDisconnect) {
+          connectGattAndHandshake();
+        } else {
+          scanAndConnectBle();
+        }
+      });
+
+      btnTheme.addEventListener("click", () => {
+        const nextIdx = (THEMES.indexOf(currentTheme) + 1) % THEMES.length;
+        applyTheme(THEMES[nextIdx]);
+        const labels = { oled: "OLED 블랙", light: "라이트", contrast: "고대비" };
+        showToast(`테마: ${labels[currentTheme]}`);
+      });
+
+      selectTheme.addEventListener("change", () => applyTheme(selectTheme.value));
+
+      btnSettings.addEventListener("click", () => settingsModal.classList.add("open"));
+      btnCloseSettings.addEventListener("click", () => settingsModal.classList.remove("open"));
+      settingsModal.addEventListener("click", (e) => {
+        if (e.target === settingsModal) settingsModal.classList.remove("open");
+      });
+
+      btnModalReconnect.addEventListener("click", () => {
+        settingsModal.classList.remove("open");
+        if (device) {
+          userInitiatedDisconnect = false;
+          connectGattAndHandshake();
+        } else {
+          scanAndConnectBle();
+        }
+      });
+
+      btnModalDisconnect.addEventListener("click", () => {
+        disconnectBle();
+        settingsModal.classList.remove("open");
+      });
+
+      btnResetKeymap.addEventListener("click", () => {
+        keymap = { ...DEFAULT_KEYMAP };
+        saveKeymap();
+        renderRemapSelectors();
+        showToast("기본 버튼 매핑으로 복원되었습니다");
+      });
+
+      // Screen Wake Lock 및 NoSleep 무음 비디오 폴백
       async function enableWakeLock() {
         if (!("wakeLock" in navigator) || !navigator.wakeLock) {
-          appendLog("[Wake Lock] 이 브라우저는 Screen Wake Lock API를 지원하지 않습니다. NoSleep 비디오 폴백을 사용하세요.");
+          appendLog("[Wake Lock] 미지원 브라우저 — NoSleep 폴백 권장");
           return false;
         }
         try {
           wakeLockSentinel = await navigator.wakeLock.request("screen");
           wakeLockSentinel.addEventListener("release", () => {
-            appendLog("[Wake Lock] 시스템에 의해 해제됨");
             if (!wakeLockWanted) {
               btnWakeLock.textContent = "Wake Lock: OFF";
               btnWakeLock.classList.remove("active");
@@ -343,10 +1658,9 @@
           });
           btnWakeLock.textContent = "Wake Lock: ON";
           btnWakeLock.classList.add("active");
-          appendLog("[Wake Lock] 활성화됨");
           return true;
         } catch (err) {
-          appendLog(`[Wake Lock 오류] ${err.message}`);
+          appendLog(`[Wake Lock 실패] ${err.message}`);
           return false;
         }
       }
@@ -354,14 +1668,11 @@
       async function disableWakeLock() {
         wakeLockWanted = false;
         if (wakeLockSentinel) {
-          try {
-            await wakeLockSentinel.release();
-          } catch (_) {}
+          try { await wakeLockSentinel.release(); } catch (_) {}
           wakeLockSentinel = null;
         }
         btnWakeLock.textContent = "Wake Lock: OFF";
         btnWakeLock.classList.remove("active");
-        appendLog("[Wake Lock] 비활성화됨");
       }
 
       btnWakeLock.addEventListener("click", async () => {
@@ -372,18 +1683,11 @@
           const ok = await enableWakeLock();
           if (!ok) {
             wakeLockWanted = false;
+            showToast("Wake Lock 미지원 — NoSleep을 켜세요");
           }
         }
       });
 
-      document.addEventListener("visibilitychange", async () => {
-        if (document.visibilityState === "visible" && wakeLockWanted) {
-          appendLog("[Wake Lock] 포그라운드 복귀 — 재획득 시도");
-          await enableWakeLock();
-        }
-      });
-
-      // 무음 비디오 루프(NoSleep) 폴백 토글 (외부 파일 없이 1x1 Canvas MediaStream 사용)
       async function startNoSleepFallback() {
         try {
           const canvas = document.createElement("canvas");
@@ -391,7 +1695,6 @@
           canvas.height = 2;
           const ctx = canvas.getContext("2d");
           let toggle = false;
-
           const drawFrame = () => {
             if (!ctx) return;
             toggle = !toggle;
@@ -401,7 +1704,7 @@
           drawFrame();
 
           if (typeof canvas.captureStream !== "function") {
-            throw new Error("canvas.captureStream 미지원 환경");
+            throw new Error("canvas.captureStream 미지원");
           }
 
           noSleepStream = canvas.captureStream(1);
@@ -413,9 +1716,9 @@
           await noSleepVideo.play();
           noSleepTimer = window.setInterval(drawFrame, 1000);
           noSleepActive = true;
-          btnNoSleep.textContent = "NoSleep 비디오 폴백: ON";
+          btnNoSleep.textContent = "NoSleep: ON";
           btnNoSleep.classList.add("active");
-          appendLog("[NoSleep] 무음 비디오 루프 폴백 시작됨");
+          appendLog("[NoSleep] 무음 비디오 폴백 활성화");
         } catch (err) {
           appendLog(`[NoSleep 오류] ${err.message}`);
           stopNoSleepFallback();
@@ -436,20 +1739,37 @@
           noSleepStream = null;
         }
         noSleepActive = false;
-        btnNoSleep.textContent = "NoSleep 비디오 폴백: OFF";
+        btnNoSleep.textContent = "NoSleep: OFF";
         btnNoSleep.classList.remove("active");
-        appendLog("[NoSleep] 무음 비디오 루프 폴백 중지됨");
       }
 
       btnNoSleep.addEventListener("click", () => {
-        if (noSleepActive) {
-          stopNoSleepFallback();
-        } else {
-          startNoSleepFallback();
+        if (noSleepActive) stopNoSleepFallback();
+        else startNoSleepFallback();
+      });
+
+      // 브라우저 포그라운드 복귀(visibilitychange) 시 Wake Lock 재획득 + 60초 세션 자동 복구
+      document.addEventListener("visibilitychange", async () => {
+        if (document.visibilityState === "visible") {
+          renderTimer();
+          if (wakeLockWanted) {
+            enableWakeLock().catch(() => {});
+          }
+          if (device && (!device.gatt || !device.gatt.connected) && !userInitiatedDisconnect) {
+            appendLog("[복귀 감지] 자동 재연결 및 토큰 복구 시도");
+            attemptAutoReconnect();
+          }
         }
       });
 
-      appendLog("Phase 0 테스트 클라이언트 초기화 완료.");
+      // 초기 구동
+      applyTheme(currentTheme);
+      refreshSlotLabels();
+      renderRemapSelectors();
+      renderTimer();
+      bindControlButtons();
+      updateConnUi("disconnected");
+      appendLog("Phase 1 세로 발표 리모컨 MVP 초기화 완료.");
     })();
   </script>
 </body>
