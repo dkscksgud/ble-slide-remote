@@ -70,8 +70,11 @@ internal sealed class BleReceiverServer : IDisposable
             var adapter = await BluetoothAdapter.GetDefaultAsync();
             if (adapter is null)
             {
+                ReceiverLogger.Log(ReceiverLogger.BleConn, "블루투스 어댑터 없음 (IsPeripheralRoleSupported=False)");
                 return (false, "블루투스 어댑터를 찾을 수 없습니다 (IsPeripheralRoleSupported: False).");
             }
+
+            ReceiverLogger.Log(ReceiverLogger.BleConn, $"어댑터 진단 완료 (Host={Environment.MachineName}, IsPeripheralRoleSupported={adapter.IsPeripheralRoleSupported})");
 
             if (!adapter.IsPeripheralRoleSupported)
             {
@@ -160,10 +163,12 @@ internal sealed class BleReceiverServer : IDisposable
                 };
                 _serviceProvider.StartAdvertising(advParams);
                 _isAdvertising = true;
+                ReceiverLogger.Log(ReceiverLogger.BleConn, $"광고 시작 (_isAdvertising={_isAdvertising})");
             }
             catch
             {
                 _isAdvertising = false;
+                ReceiverLogger.Log(ReceiverLogger.BleConn, $"광고 시작 실패 (_isAdvertising={_isAdvertising})");
             }
         }
     }
@@ -188,6 +193,7 @@ internal sealed class BleReceiverServer : IDisposable
             finally
             {
                 _isAdvertising = false;
+                ReceiverLogger.Log(ReceiverLogger.BleConn, $"광고 중지 (_isAdvertising={_isAdvertising})");
             }
         }
     }
@@ -223,6 +229,7 @@ internal sealed class BleReceiverServer : IDisposable
 
         StopBleAdvertising();
         StartBleAdvertising();
+        ReceiverLogger.Log(ReceiverLogger.AuthSecurity, rotatePin ? "새 PIN 발급 및 기존 세션 초기화 완료" : "연결 강제 초기화 및 토큰 폐기 완료");
         StateChanged?.Invoke();
     }
 
@@ -245,6 +252,7 @@ internal sealed class BleReceiverServer : IDisposable
 
         if (timedOut)
         {
+            ReceiverLogger.Log(ReceiverLogger.Heartbeat, "6초 무응답 타임아웃 감지 -> 세션 해제 및 60초 토큰 유예 전환");
             StartBleAdvertising();
             StateChanged?.Invoke();
         }
@@ -269,6 +277,7 @@ internal sealed class BleReceiverServer : IDisposable
 
         if (wasAuthenticated)
         {
+            ReceiverLogger.Log(ReceiverLogger.BleConn, "GATT 세션 종료 감지 -> 60초 토큰 유예 전환 및 광고 재개");
             StartBleAdvertising();
             StateChanged?.Invoke();
         }
@@ -395,9 +404,14 @@ internal sealed class BleReceiverServer : IDisposable
 
         if (authSucceeded)
         {
+            ReceiverLogger.Log(ReceiverLogger.AuthSecurity, "0x10 PIN 인증 성공 -> 4B 세션 토큰 발급 및 광고 중지");
             // 연결 완료 시 타 기기 간섭 차단을 위해 BLE 광고 중지
             StopBleAdvertising();
             StateChanged?.Invoke();
+        }
+        else
+        {
+            ReceiverLogger.Log(ReceiverLogger.AuthSecurity, $"0x10 PIN 인증 실패 (Status=0x{response[1]:X2})");
         }
     }
 
@@ -437,8 +451,13 @@ internal sealed class BleReceiverServer : IDisposable
 
         if (resumeSucceeded)
         {
+            ReceiverLogger.Log(ReceiverLogger.AuthSecurity, "0x11 60초 세션 토큰 즉시 복구 성공");
             StopBleAdvertising();
             StateChanged?.Invoke();
+        }
+        else
+        {
+            ReceiverLogger.Log(ReceiverLogger.AuthSecurity, "0x11 세션 토큰 만료/불일치 (Status=0x03)");
         }
     }
 
@@ -508,7 +527,8 @@ internal sealed class BleReceiverServer : IDisposable
             if (payload.Length >= 3 && payload[0] == ProtocolConstants.OpcodeAbstractCmd)
             {
                 byte cmdId = payload[2];
-                var (_, blockedByUipi, desc) = Win32InputInjector.ExecuteAbstractCommand(cmdId);
+                var (success, blockedByUipi, desc) = Win32InputInjector.ExecuteAbstractCommand(cmdId);
+                ReceiverLogger.Log(ReceiverLogger.InputCmd, $"명령 수신 CmdId=0x{cmdId:X2} ({desc}) -> {(success ? "성공" : blockedByUipi ? "UIPI 차단" : "실패")}");
                 if (blockedByUipi)
                 {
                     UipiBlockedDetected?.Invoke(desc);

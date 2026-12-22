@@ -699,6 +699,12 @@
         <div style="font-size:0.76rem;color:var(--muted);margin-bottom:6px;">
           CTRL_FAST WithoutResponse: <strong id="stFastCap">미확인</strong> | 최근 RTT: <strong id="stRtt">-</strong>
         </div>
+        <div id="logFilters" style="display:flex;gap:4px;flex-wrap:wrap;margin-bottom:6px;">
+          <button type="button" class="small-btn active" data-log-filter="ALL" style="padding:4px 8px;font-size:0.72rem;">전체</button>
+          <button type="button" class="small-btn" data-log-filter="BLE_CONN" style="padding:4px 8px;font-size:0.72rem;">BLE_CONN</button>
+          <button type="button" class="small-btn" data-log-filter="AUTH_SECURITY" style="padding:4px 8px;font-size:0.72rem;">AUTH_SECURITY</button>
+          <button type="button" class="small-btn" data-log-filter="INPUT_CMD" style="padding:4px 8px;font-size:0.72rem;">INPUT_CMD</button>
+        </div>
         <div id="log"></div>
       </div>
     </div>
@@ -811,7 +817,19 @@
       const stFastCap = document.getElementById("stFastCap");
       const stRtt = document.getElementById("stRtt");
       const logEl = document.getElementById("log");
+      const logFiltersEl = document.getElementById("logFilters");
       const noSleepVideo = document.getElementById("noSleepVideo");
+
+      // 표준 로그 라벨 상수 및 필터 상태
+      const LOG_LABELS = {
+        BLE_CONN: "BLE_CONN",
+        AUTH_SECURITY: "AUTH_SECURITY",
+        HEARTBEAT: "HEARTBEAT",
+        INPUT_CMD: "INPUT_CMD",
+        TRAY_UI: "TRAY_UI"
+      };
+      const logEntries = [];
+      let activeLogFilter = "ALL";
 
       // BLE 및 인증 세션 상태 (보안 원칙: Session Token은 메모리에만 보관)
       let device = null;
@@ -861,15 +879,38 @@
       let currentTheme = localStorage.getItem(STORAGE_KEYS.theme) || "oled";
       let keymap = loadKeymap();
 
-      function appendLog(msg) {
-        const now = new Date();
-        const ts = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
-        logEl.textContent += `[${ts}] ${msg}\n`;
-        if (logEl.textContent.length > 9000) {
-          logEl.textContent = logEl.textContent.slice(-6000);
-        }
+      function renderLogs() {
+        const filtered = activeLogFilter === "ALL"
+          ? logEntries
+          : logEntries.filter((e) => e.label === activeLogFilter);
+        logEl.textContent = filtered.map((e) => e.line).join("\n") + (filtered.length ? "\n" : "");
         logEl.scrollTop = logEl.scrollHeight;
       }
+
+      function appendLog(label, msg) {
+        const now = new Date();
+        const ts = now.toTimeString().split(" ")[0] + "." + String(now.getMilliseconds()).padStart(3, "0");
+        const safeLabel = LOG_LABELS[label] || "BLE_CONN";
+        const line = `[${ts}] [${safeLabel}] ${msg}`;
+        logEntries.push({ label: safeLabel, line });
+        if (logEntries.length > 200) {
+          logEntries.shift();
+        }
+        if (activeLogFilter === "ALL" || activeLogFilter === safeLabel) {
+          logEl.textContent += line + "\n";
+          logEl.scrollTop = logEl.scrollHeight;
+        }
+      }
+
+      logFiltersEl.addEventListener("click", (e) => {
+        const btn = e.target.closest("button[data-log-filter]");
+        if (!btn) return;
+        activeLogFilter = btn.getAttribute("data-log-filter") || "ALL";
+        logFiltersEl.querySelectorAll("button").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        renderLogs();
+      });
 
       let toastTimeout = null;
       function showToast(text, durationMs = 1700) {
@@ -1050,12 +1091,17 @@
             connText.textContent = `연결됨 (${rttMs}ms)`;
           }
           if (!job.silentLog) {
-            appendLog(`[TX] ${job.label} | ${toHex(job.payload)} | ${rttMs}ms`);
+            const logLabel = job.label.startsWith("AUTH_")
+              ? LOG_LABELS.AUTH_SECURITY
+              : job.label.startsWith("PING")
+                ? LOG_LABELS.HEARTBEAT
+                : LOG_LABELS.INPUT_CMD;
+            appendLog(logLabel, `TX ${job.label} | ${toHex(job.payload)} | ${rttMs}ms`);
           }
           job.resolve(Number(rttMs));
         } catch (err) {
           const rttMs = (performance.now() - t0).toFixed(1);
-          appendLog(`[TX 오류] ${job.label} | ${err.message} (${rttMs}ms)`);
+          appendLog(LOG_LABELS.BLE_CONN, `TX 오류 ${job.label} | ${err.message} (${rttMs}ms)`);
           job.reject(err);
         } finally {
           isWriting = false;
@@ -1069,14 +1115,14 @@
       async function scanAndConnectBle() {
         if (!navigator.bluetooth) {
           showToast("Web Bluetooth 미지원 브라우저입니다");
-          appendLog("[오류] Web Bluetooth API 미지원");
+          appendLog(LOG_LABELS.BLE_CONN, "Web Bluetooth API 미지원 브라우저");
           return;
         }
 
         try {
           userInitiatedDisconnect = false;
           updateConnUi("pending", "PC 검색 중...");
-          appendLog(`스캔 시작 (UUID: ${SERVICE_UUID})`);
+          appendLog(LOG_LABELS.BLE_CONN, `스캔 시작 (UUID: ${SERVICE_UUID})`);
 
           const selected = await navigator.bluetooth.requestDevice({
             filters: [{ services: [SERVICE_UUID] }]
@@ -1090,7 +1136,7 @@
 
           await connectGattAndHandshake();
         } catch (err) {
-          appendLog(`[스캔/연결 취소] ${err.message}`);
+          appendLog(LOG_LABELS.BLE_CONN, `스캔/연결 취소: ${err.message}`);
           updateConnUi("disconnected");
         }
       }
@@ -1126,7 +1172,7 @@
           const within60s = disconnectedAtMs === 0 || (Date.now() - disconnectedAtMs) <= 62000;
           if (sessionToken && sessionToken.length === 4 && within60s) {
             updateConnUi("pending", "세션 복구 중...");
-            appendLog("[AUTH] 0x11 세션 토큰 무중단 복구 요청");
+            appendLog(LOG_LABELS.AUTH_SECURITY, "0x11 세션 토큰 무중단 복구 요청");
             const resumePkt = new Uint8Array([
               OPCODE_AUTH_RESUME,
               nextSeq(),
@@ -1143,7 +1189,7 @@
 
           return true;
         } catch (err) {
-          appendLog(`[GATT 핸드셰이크 실패] ${err.message}`);
+          appendLog(LOG_LABELS.BLE_CONN, `GATT 핸드셰이크 실패: ${err.message}`);
           updateConnUi("disconnected");
           return false;
         }
@@ -1165,7 +1211,7 @@
         pinSubmitting = false;
 
         if (status === AUTH_FORCE_RESET) {
-          appendLog("[AUTH] 수신기에서 세션 강제 초기화됨");
+          appendLog(LOG_LABELS.AUTH_SECURITY, "수신기에서 세션 강제 초기화됨");
           sessionToken = null;
           isAuthenticated = false;
           userInitiatedDisconnect = true;
@@ -1183,11 +1229,13 @@
             currentPinInput = "";
             renderPinBoxes();
             setPinMessage("PIN 번호가 일치하지 않습니다.", true);
+            appendLog(LOG_LABELS.AUTH_SECURITY, "0x10 PIN 불일치");
             triggerFeedback("warn");
           } else if (status === AUTH_LOCKED) {
             currentPinInput = "";
             renderPinBoxes();
             startPinLockCountdown(10);
+            appendLog(LOG_LABELS.AUTH_SECURITY, "0x10 5회 오입력 -> 10초 잠금");
             triggerFeedback("warn");
           }
         } else if (opcode === OPCODE_AUTH_RESUME) {
@@ -1195,7 +1243,7 @@
             sessionToken = tokenBytes;
             onSessionAuthenticated("60초 세션 자동 복구됨");
           } else if (status === AUTH_TOKEN_EXPIRED) {
-            appendLog("[AUTH] 60초 토큰 만료 -> PIN 재입력 전환");
+            appendLog(LOG_LABELS.AUTH_SECURITY, "0x11 60초 토큰 만료 -> PIN 재입력 전환");
             sessionToken = null;
             openPinModal("60초가 경과하여 PIN 재입력이 필요합니다.");
           }
@@ -1210,7 +1258,7 @@
         startHeartbeatPing();
         triggerFeedback("tap");
         showToast(toastMsg);
-        appendLog(`[AUTH 성공] ${toastMsg}`);
+        appendLog(LOG_LABELS.AUTH_SECURITY, `인증 완료: ${toastMsg}`);
 
         // 발표 중 화면 꺼짐 방지를 위해 Wake Lock 자동 활성화 시도
         if (!wakeLockWanted && "wakeLock" in navigator) {
@@ -1252,14 +1300,14 @@
 
         if (!userInitiatedDisconnect) {
           disconnectedAtMs = Date.now();
-          appendLog("[BLE 단절] 60초 세션 복구 대기 전환");
+          appendLog(LOG_LABELS.BLE_CONN, "BLE 단절 -> 60초 세션 복구 대기 전환");
           updateConnUi("disconnected");
           if (document.visibilityState === "visible") {
             scheduleAutoReconnect(350);
           }
         } else {
           updateConnUi("disconnected", "PC 연결하기");
-          appendLog("[BLE 해제] 사용자 요청으로 연결 종료");
+          appendLog(LOG_LABELS.BLE_CONN, "사용자 요청으로 BLE 연결 종료");
         }
       }
 
@@ -1276,7 +1324,7 @@
 
         isReconnecting = true;
         updateConnUi("reconnecting", "자동 재연결 중...");
-        appendLog("[재연결] 기존 기기 자동 재연결 시도...");
+        appendLog(LOG_LABELS.BLE_CONN, "기존 기기 자동 재연결 시도...");
 
         const delays = [0, 1000, 2200];
         let connected = false;
@@ -1654,7 +1702,7 @@
       // Screen Wake Lock 및 NoSleep 무음 비디오 폴백
       async function enableWakeLock() {
         if (!("wakeLock" in navigator) || !navigator.wakeLock) {
-          appendLog("[Wake Lock] 미지원 브라우저 — NoSleep 폴백 권장");
+          appendLog(LOG_LABELS.TRAY_UI, "Wake Lock 미지원 브라우저 — NoSleep 폴백 권장");
           return false;
         }
         try {
@@ -1669,7 +1717,7 @@
           btnWakeLock.classList.add("active");
           return true;
         } catch (err) {
-          appendLog(`[Wake Lock 실패] ${err.message}`);
+          appendLog(LOG_LABELS.TRAY_UI, `Wake Lock 실패: ${err.message}`);
           return false;
         }
       }
@@ -1727,9 +1775,9 @@
           noSleepActive = true;
           btnNoSleep.textContent = "NoSleep: ON";
           btnNoSleep.classList.add("active");
-          appendLog("[NoSleep] 무음 비디오 폴백 활성화");
+          appendLog(LOG_LABELS.TRAY_UI, "NoSleep 무음 비디오 폴백 활성화");
         } catch (err) {
-          appendLog(`[NoSleep 오류] ${err.message}`);
+          appendLog(LOG_LABELS.TRAY_UI, `NoSleep 오류: ${err.message}`);
           stopNoSleepFallback();
         }
       }
@@ -1768,14 +1816,14 @@
         if (!device || userInitiatedDisconnect) return;
 
         if (!device.gatt || !device.gatt.connected) {
-          appendLog("[복귀 감지] BLE 단절 확인 -> 자동 재연결 및 토큰 복구 시도");
+          appendLog(LOG_LABELS.BLE_CONN, "포그라운드 복귀: BLE 단절 확인 -> 자동 재연결 및 토큰 복구 시도");
           attemptAutoReconnect();
         } else if (isAuthenticated && ctrlFastChar) {
           // 백그라운드 중 half-open 링크 여부를 즉시 PING으로 검증
           const pkt = new Uint8Array([OPCODE_PING, nextPingSeq()]);
           const mode = fastSupportsWithoutResponse ? "withoutResponse" : "withResponse";
           enqueueWrite(ctrlFastChar, pkt, mode, "PING_VERIFY(0x01)", true).catch(() => {
-            appendLog("[복귀 감지] PING 검증 실패 -> 자동 재연결 시도");
+            appendLog(LOG_LABELS.HEARTBEAT, "포그라운드 복귀 PING 검증 실패 -> 자동 재연결 시도");
             onGattDisconnected();
             attemptAutoReconnect();
           });
@@ -1789,7 +1837,7 @@
       renderTimer();
       bindControlButtons();
       updateConnUi("disconnected");
-      appendLog("Phase 1 세로 발표 리모컨 MVP 초기화 완료.");
+      appendLog(LOG_LABELS.TRAY_UI, "Phase 1 세로 발표 리모컨 MVP 초기화 완료.");
     })();
   </script>
 </body>

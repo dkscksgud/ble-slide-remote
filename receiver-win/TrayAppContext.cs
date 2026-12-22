@@ -150,6 +150,7 @@ internal sealed class TrayAppContext : ApplicationContext
                 _pinMiniForm.Hide();
                 _notifyIcon.Visible = false;
                 _notifyIcon.Visible = true;
+                ReceiverLogger.Log(ReceiverLogger.TrayUi, "연결 완료 -> PIN 미니 창 자동 숨김 및 트레이 PIN 제거");
             }
 
             _notifyIcon.Icon = _connectedIcon;
@@ -189,6 +190,7 @@ internal sealed class TrayAppContext : ApplicationContext
         if (!_pinMiniForm.Visible)
         {
             _pinMiniForm.Show();
+            ReceiverLogger.Log(ReceiverLogger.TrayUi, "대기 상태 -> PIN 미니 창 표시");
         }
         _pinMiniForm.BringToFront();
     }
@@ -202,6 +204,7 @@ internal sealed class TrayAppContext : ApplicationContext
         }
 
         _lastUipiAlertUtc = now;
+        ReceiverLogger.Log(ReceiverLogger.InputCmd, $"UIPI 권한 충돌 경고 표시 (차단된 명령: {cmdDesc})");
         _notifyIcon.ShowBalloonTip(
             5000,
             "권한 충돌 감지 (SendInput 차단됨)",
