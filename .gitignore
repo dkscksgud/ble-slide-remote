@@ -5,7 +5,8 @@
 # .NET / C# 빌드 산출물
 **/bin/
 **/obj/
-publish-release/
+**/publish*/
+dist-win/
 .vs/
 *.user
 *.suo

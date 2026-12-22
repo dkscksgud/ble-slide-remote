@@ -195,37 +195,24 @@ internal sealed class BleReceiverServer : IDisposable
     /// <summary>
     /// [새 PIN 발급]: 기존 세션·토큰을 즉시 폐기하고 새 4자리 PIN을 발급한 뒤 광고를 재개한다.
     /// </summary>
-    public async Task IssueNewPinAsync()
-    {
-        await NotifyForceResetIfSubscribedAsync();
-
-        lock (_stateLock)
-        {
-            DetachActiveSessionLocked();
-            _currentPin = GenerateRandomPin();
-            _sessionToken = null;
-            _isAuthenticated = false;
-            _activeDeviceId = null;
-            _tokenGraceExpiresUtc = DateTime.MinValue;
-            _failedPinAttempts = 0;
-            _lockoutUntilUtc = DateTime.MinValue;
-        }
-
-        StopBleAdvertising();
-        StartBleAdvertising();
-        StateChanged?.Invoke();
-    }
+    public Task IssueNewPinAsync() => ResetSessionInternalAsync(rotatePin: true);
 
     /// <summary>
     /// [연결 강제 초기화]: PIN은 유지하되 현재 연결 및 60초 유예 토큰을 즉시 폐기하고 광고를 재시작한다.
     /// </summary>
-    public async Task ForceResetConnectionAsync()
+    public Task ForceResetConnectionAsync() => ResetSessionInternalAsync(rotatePin: false);
+
+    private async Task ResetSessionInternalAsync(bool rotatePin)
     {
         await NotifyForceResetIfSubscribedAsync();
 
         lock (_stateLock)
         {
             DetachActiveSessionLocked();
+            if (rotatePin)
+            {
+                _currentPin = GenerateRandomPin();
+            }
             _sessionToken = null;
             _isAuthenticated = false;
             _activeDeviceId = null;
@@ -251,13 +238,7 @@ internal sealed class BleReceiverServer : IDisposable
 
             if ((DateTime.UtcNow - _lastActivityUtc).TotalSeconds >= ProtocolConstants.HeartbeatTimeoutSeconds)
             {
-                DetachActiveSessionLocked();
-                _isAuthenticated = false;
-                _activeDeviceId = null;
-                if (_sessionToken is not null)
-                {
-                    _tokenGraceExpiresUtc = DateTime.UtcNow.AddSeconds(ProtocolConstants.SessionTokenGraceSeconds);
-                }
+                TransitionToGracePeriodLocked();
                 timedOut = true;
             }
         }
@@ -281,13 +262,7 @@ internal sealed class BleReceiverServer : IDisposable
         {
             if (_activeDeviceId == sender.DeviceId.Id && _isAuthenticated)
             {
-                DetachActiveSessionLocked();
-                _isAuthenticated = false;
-                _activeDeviceId = null;
-                if (_sessionToken is not null)
-                {
-                    _tokenGraceExpiresUtc = DateTime.UtcNow.AddSeconds(ProtocolConstants.SessionTokenGraceSeconds);
-                }
+                TransitionToGracePeriodLocked();
                 wasAuthenticated = true;
             }
         }
@@ -296,6 +271,17 @@ internal sealed class BleReceiverServer : IDisposable
         {
             StartBleAdvertising();
             StateChanged?.Invoke();
+        }
+    }
+
+    private void TransitionToGracePeriodLocked()
+    {
+        DetachActiveSessionLocked();
+        _isAuthenticated = false;
+        _activeDeviceId = null;
+        if (_sessionToken is not null)
+        {
+            _tokenGraceExpiresUtc = DateTime.UtcNow.AddSeconds(ProtocolConstants.SessionTokenGraceSeconds);
         }
     }
 
@@ -478,11 +464,7 @@ internal sealed class BleReceiverServer : IDisposable
                 }
 
                 // 0x01 PING (2B) 및 유효 CTRL_FAST 패킷 수신 시 하트비트 시각 갱신
-                if (payload.Length >= 2 && payload[0] == ProtocolConstants.OpcodePing)
-                {
-                    _lastActivityUtc = DateTime.UtcNow;
-                }
-                else if (payload.Length > 0)
+                if (payload.Length > 0)
                 {
                     _lastActivityUtc = DateTime.UtcNow;
                 }

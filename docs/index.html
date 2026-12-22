@@ -1341,31 +1341,21 @@
             return;
           }
 
-          // 0.5초(500ms) 롱프레스 안전장치
+          // 0.5초(500ms) 롱프레스 안전장치 (iOS Bluefy 호환 touchstart / mousedown 분리)
           const fillEl = btn.querySelector(".hold-fill");
           let holdTimer = null;
           let holdFired = false;
-
-          const clearHold = (completed) => {
-            if (holdTimer !== null) {
-              clearTimeout(holdTimer);
-              holdTimer = null;
-            }
-            if (fillEl) {
-              fillEl.style.transition = "none";
-              fillEl.style.width = "0%";
-            }
-            if (!completed && !holdFired && holdStarted) {
-              showToast("실수 방지: 0.5초 동안 길게 누르세요", 1300);
-            }
-            holdStarted = false;
-          };
-
           let holdStarted = false;
+          let lastTouchMs = 0;
 
-          btn.addEventListener("pointerdown", (e) => {
-            if (btn.disabled) return;
-            e.preventDefault();
+          const startHold = (e) => {
+            if (btn.disabled || holdStarted) return;
+            if (e.type === "mousedown" && Date.now() - lastTouchMs < 600) return;
+            if (e.type === "touchstart") {
+              lastTouchMs = Date.now();
+              if (e.cancelable) e.preventDefault();
+            }
+
             holdStarted = true;
             holdFired = false;
 
@@ -1387,11 +1377,30 @@
               }
               sendSlotCommand(slot, "hold");
             }, holdMs);
-          });
+          };
 
-          btn.addEventListener("pointerup", () => clearHold(holdFired));
-          btn.addEventListener("pointercancel", () => clearHold(true));
-          btn.addEventListener("pointerleave", () => clearHold(true));
+          const endHold = (cancelled) => {
+            if (!holdStarted && holdTimer === null) return;
+            if (holdTimer !== null) {
+              clearTimeout(holdTimer);
+              holdTimer = null;
+            }
+            if (fillEl) {
+              fillEl.style.transition = "none";
+              fillEl.style.width = "0%";
+            }
+            if (!cancelled && !holdFired && holdStarted) {
+              showToast("실수 방지: 0.5초 동안 길게 누르세요", 1300);
+            }
+            holdStarted = false;
+          };
+
+          btn.addEventListener("touchstart", startHold, { passive: false });
+          btn.addEventListener("touchend", () => endHold(false));
+          btn.addEventListener("touchcancel", () => endHold(true));
+          btn.addEventListener("mousedown", startHold);
+          btn.addEventListener("mouseup", () => endHold(false));
+          btn.addEventListener("mouseleave", () => endHold(true));
         });
       }
 
@@ -1748,17 +1757,28 @@
         else startNoSleepFallback();
       });
 
-      // 브라우저 포그라운드 복귀(visibilitychange) 시 Wake Lock 재획득 + 60초 세션 자동 복구
+      // 브라우저 포그라운드 복귀(visibilitychange) 시 Wake Lock 재획득 + PING 검증 및 60초 세션 자동 복구
       document.addEventListener("visibilitychange", async () => {
-        if (document.visibilityState === "visible") {
-          renderTimer();
-          if (wakeLockWanted) {
-            enableWakeLock().catch(() => {});
-          }
-          if (device && (!device.gatt || !device.gatt.connected) && !userInitiatedDisconnect) {
-            appendLog("[복귀 감지] 자동 재연결 및 토큰 복구 시도");
+        if (document.visibilityState !== "visible") return;
+
+        renderTimer();
+        if (wakeLockWanted) {
+          enableWakeLock().catch(() => {});
+        }
+        if (!device || userInitiatedDisconnect) return;
+
+        if (!device.gatt || !device.gatt.connected) {
+          appendLog("[복귀 감지] BLE 단절 확인 -> 자동 재연결 및 토큰 복구 시도");
+          attemptAutoReconnect();
+        } else if (isAuthenticated && ctrlFastChar) {
+          // 백그라운드 중 half-open 링크 여부를 즉시 PING으로 검증
+          const pkt = new Uint8Array([OPCODE_PING, nextPingSeq()]);
+          const mode = fastSupportsWithoutResponse ? "withoutResponse" : "withResponse";
+          enqueueWrite(ctrlFastChar, pkt, mode, "PING_VERIFY(0x01)", true).catch(() => {
+            appendLog("[복귀 감지] PING 검증 실패 -> 자동 재연결 시도");
+            onGattDisconnected();
             attemptAutoReconnect();
-          }
+          });
         }
       });
 

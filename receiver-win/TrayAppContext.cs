@@ -118,16 +118,24 @@ internal sealed class TrayAppContext : ApplicationContext
 
     private async Task OnIssueNewPinClickedAsync()
     {
-        await _server.IssueNewPinAsync();
-        UpdateTrayUi();
-        ShowPinMiniFormIfWaiting();
+        try
+        {
+            await _server.IssueNewPinAsync();
+            UpdateTrayUi();
+            ShowPinMiniFormIfWaiting();
+        }
+        catch { }
     }
 
     private async Task OnForceResetClickedAsync()
     {
-        await _server.ForceResetConnectionAsync();
-        UpdateTrayUi();
-        ShowPinMiniFormIfWaiting();
+        try
+        {
+            await _server.ForceResetConnectionAsync();
+            UpdateTrayUi();
+            ShowPinMiniFormIfWaiting();
+        }
+        catch { }
     }
 
     private void UpdateTrayUi()
