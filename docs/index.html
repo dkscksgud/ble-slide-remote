@@ -241,6 +241,9 @@
       gap: 2px;
       cursor: pointer;
       padding: 4px 6px;
+      touch-action: none;
+      -webkit-user-select: none;
+      -webkit-touch-callout: none;
     }
 
     .ctrl-btn:active {
@@ -704,6 +707,7 @@
           <button type="button" class="small-btn" data-log-filter="BLE_CONN" style="padding:4px 8px;font-size:0.72rem;">BLE_CONN</button>
           <button type="button" class="small-btn" data-log-filter="AUTH_SECURITY" style="padding:4px 8px;font-size:0.72rem;">AUTH_SECURITY</button>
           <button type="button" class="small-btn" data-log-filter="INPUT_CMD" style="padding:4px 8px;font-size:0.72rem;">INPUT_CMD</button>
+          <button type="button" class="small-btn" data-log-filter="TRAY_UI" style="padding:4px 8px;font-size:0.72rem;">TRAY_UI</button>
         </div>
         <div id="log"></div>
       </div>
@@ -1423,6 +1427,7 @@
                 fillEl.style.transition = "none";
                 fillEl.style.width = "0%";
               }
+              appendLog(LOG_LABELS.TRAY_UI, `0.5초 롱프레스 완료 -> ${slot} 실행`);
               sendSlotCommand(slot, "hold");
             }, holdMs);
           };
@@ -1819,11 +1824,10 @@
           appendLog(LOG_LABELS.BLE_CONN, "포그라운드 복귀: BLE 단절 확인 -> 자동 재연결 및 토큰 복구 시도");
           attemptAutoReconnect();
         } else if (isAuthenticated && ctrlFastChar) {
-          // 백그라운드 중 half-open 링크 여부를 즉시 PING으로 검증
+          // 백그라운드 중 half-open 링크 여부를 withResponse PING으로 즉시 검증
           const pkt = new Uint8Array([OPCODE_PING, nextPingSeq()]);
-          const mode = fastSupportsWithoutResponse ? "withoutResponse" : "withResponse";
-          enqueueWrite(ctrlFastChar, pkt, mode, "PING_VERIFY(0x01)", true).catch(() => {
-            appendLog(LOG_LABELS.HEARTBEAT, "포그라운드 복귀 PING 검증 실패 -> 자동 재연결 시도");
+          enqueueWrite(ctrlFastChar, pkt, "withResponse", "PING_VERIFY(0x01)", true).catch(() => {
+            appendLog(LOG_LABELS.HEARTBEAT, "포그라운드 복귀 PING(withResponse) 검증 실패 -> 자동 재연결 시도");
             onGattDisconnected();
             attemptAutoReconnect();
           });

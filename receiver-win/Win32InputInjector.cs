@@ -46,8 +46,8 @@ internal static class Win32InputInjector
             ProtocolConstants.CmdStartShow => ExecuteStartShowForForegroundApp(),
             ProtocolConstants.CmdEndShow => SendSingleKey(VkEscape, extended: false, "END_SHOW (Escape)"),
             ProtocolConstants.CmdStartCurrent => SendModifiedKey(VkShift, VkF5, "START_CURRENT (Shift+F5)"),
-            ProtocolConstants.CmdVolUp => SendSingleKey(VkVolumeUp, extended: true, "VOL_UP (VK_VOLUME_UP)"),
-            ProtocolConstants.CmdVolDown => SendSingleKey(VkVolumeDown, extended: true, "VOL_DOWN (VK_VOLUME_DOWN)"),
+            ProtocolConstants.CmdVolUp => SendVolumeKey(VkVolumeUp, "VOL_UP (VK_VOLUME_UP)"),
+            ProtocolConstants.CmdVolDown => SendVolumeKey(VkVolumeDown, "VOL_DOWN (VK_VOLUME_DOWN)"),
             _ => (false, false, $"미지원 CmdId(0x{cmdId:X2})")
         };
     }
@@ -94,6 +94,35 @@ internal static class Win32InputInjector
         {
             return string.Empty;
         }
+    }
+
+    /// <summary>
+    /// 시스템 볼륨 키(VK_VOLUME_UP/DOWN)를 wScan=0 + KEYEVENTF_EXTENDEDKEY로 SendInput 전송하고,
+    /// 반환값이 0일 경우 keybd_event 폴백(Down + Up)을 수행한다.
+    /// </summary>
+    private static (bool Success, bool BlockedByUipi, string Description) SendVolumeKey(ushort virtualKey, string label)
+    {
+        INPUT[] inputs =
+        [
+            CreateKeyInput(virtualKey, 0, KeyEventFExtendedKey),
+            CreateKeyInput(virtualKey, 0, KeyEventFExtendedKey | KeyEventFKeyUp)
+        ];
+
+        uint sent = SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<INPUT>());
+        if (sent == inputs.Length)
+        {
+            return (true, false, label);
+        }
+
+        if (sent == 0)
+        {
+            // SendInput이 0을 반환한 경우 keybd_event 폴백 수행
+            keybd_event((byte)virtualKey, 0, KeyEventFExtendedKey, UIntPtr.Zero);
+            keybd_event((byte)virtualKey, 0, KeyEventFExtendedKey | KeyEventFKeyUp, UIntPtr.Zero);
+            return (true, false, $"{label} [keybd_event 폴백]");
+        }
+
+        return (false, false, label);
     }
 
     private static (bool Success, bool BlockedByUipi, string Description) SendSingleKey(ushort virtualKey, bool extended, string label)
@@ -165,6 +194,9 @@ internal static class Win32InputInjector
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint nInputs, [MarshalAs(UnmanagedType.LPArray), In] INPUT[] pInputs, int cbSize);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
 
     [DllImport("user32.dll")]
     private static extern uint MapVirtualKey(uint uCode, uint uMapType);

@@ -211,6 +211,7 @@ internal sealed class BleReceiverServer : IDisposable
     private async Task ResetSessionInternalAsync(bool rotatePin)
     {
         await NotifyForceResetIfSubscribedAsync();
+        await Task.Delay(150);
 
         lock (_stateLock)
         {
